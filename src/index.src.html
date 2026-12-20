@@ -439,6 +439,13 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lpick .chip{cursor:pointer}.lpick .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 .lch{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:14px 0 6px}
 .lch:first-child{margin-top:0}
+.lchap{border-top:1px solid var(--line)}.lchap:first-child{border-top:0}
+.lchap summary{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;cursor:pointer;list-style:none;padding:12px 2px}
+.lchap summary::-webkit-details-marker{display:none}
+.lchap summary::before{content:'›';color:var(--mute);font-weight:700;transition:transform .15s;display:inline-block;width:1em;text-align:center}
+.lchap[open] summary::before{transform:rotate(90deg)}
+.lchap summary .lch{margin:0}.lchap summary .due{color:var(--acc)}
+.lchap .lline:last-child{margin-bottom:12px}
 .lline{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;text-align:left;background:var(--panel2);border:1px solid transparent;border-radius:10px;padding:10px 12px;margin-bottom:6px;color:inherit;font:inherit;cursor:pointer}
 .lline:hover{border-color:var(--acc)}
 .lline b{display:block}
@@ -2831,7 +2838,13 @@ $('playhere').addEventListener('click', () => {
 });
 
 // ---------- openings: learn a repertoire line by line ----------
-const LEARN = { C: null, id: Courses.LIST[0].id, st: null, key: '', S: null, sts: null, built: new Map() };
+const LEARN = { C: null, id: Courses.LIST[0].id, st: null, key: '', S: null, sts: null, built: new Map(), open: new Map() };
+// remember which chapters are folded open, per course, while the page is open
+$('llines').addEventListener('toggle', e => {
+  const d = e.target.closest && e.target.closest('details.lchap'); if (!d || !LEARN.C) return;
+  const set = LEARN.open.get(LEARN.C.id) || new Set(); LEARN.open.set(LEARN.C.id, set);
+  d.open ? set.add(d.dataset.ch) : set.delete(d.dataset.ch);
+}, true);
 const THEIRS = 'rgba(70,120,200,.8)';
 window.ChessCoach.LEARN = LEARN;
 // Progress of every course is loaded once (the tab badge counts reviews due in all of them).
@@ -2879,14 +2892,23 @@ function renderLearn() {
   $('lrev').disabled = !cnt.due;
   const main = C.lines[0];
   $('lprev').innerHTML = boardHtml({ fen: main.plies[main.plies.length - 1].after }, C.color === 'b');
-  let ch = '', html = '';
-  for (const L of C.lines) {
-    if (L.ch !== ch) { ch = L.ch; html += `<div class="lch">${esc(ch)}</div>`; }
-    const st = lstat(L), s = LEARN.st.lines[L.id];
-    const when = s && s.box && st !== 'due' ? ` · review in ${s.due - Courses.dayNum()} day${s.due - Courses.dayNum() === 1 ? '' : 's'}` : '';
-    html += `<button class="lline" data-line="${L.id}"><span><b>${esc(L.name)}</b><span class="lmv">${esc(movesText(L.plies))}</span></span><span class="lst ${st}" title="${LST_N[st]}${when}">${LST_N[st]}</span><span class="ch" aria-hidden="true">›</span></button>`;
+  // chapters fold away; by default the one with the next thing to do is open (a due line, else the next new one)
+  const chs = [...new Set(C.lines.map(L => L.ch))];
+  if (!LEARN.open.has(C.id)) {
+    const first = C.lines.find(L => lstat(L) === 'due') || nextNew || main;
+    LEARN.open.set(C.id, new Set([first.ch]));
   }
-  $('llines').innerHTML = html;
+  const open = LEARN.open.get(C.id);
+  $('llines').innerHTML = chs.map(ch => {
+    const ls = C.lines.filter(L => L.ch === ch), sts = ls.map(lstat);
+    const learned = sts.filter(x => x === 'learned').length, due = sts.filter(x => x === 'due').length;
+    const rows = ls.map((L, k) => {
+      const st = sts[k], s = LEARN.st.lines[L.id];
+      const when = s && s.box && st !== 'due' ? ` · review in ${s.due - Courses.dayNum()} day${s.due - Courses.dayNum() === 1 ? '' : 's'}` : '';
+      return `<button class="lline" data-line="${L.id}"><span><b>${esc(L.name)}</b><span class="lmv" title="${esc(movesText(L.plies))}">${esc(L.plies.length > 14 ? '… ' + movesText(L.plies, L.plies.length - 10) : movesText(L.plies))}</span></span><span class="lst ${st}" title="${LST_N[st]}${when}">${LST_N[st]}</span><span class="ch" aria-hidden="true">›</span></button>`;
+    }).join('');
+    return `<details class="lchap" data-ch="${esc(ch)}"${open.has(ch) ? ' open' : ''}><summary><span class="lch">${esc(ch)}</span><span class="small">${ls.length} line${ls.length === 1 ? '' : 's'} · ${learned} learned${due ? ` · <b class="due">${due} due</b>` : ''}</span></summary>${rows}</details>`;
+  }).join('');
   $('lsum').textContent = `${N} lines · ${cnt.learned} learned`;
   $('lideas').innerHTML = C.ideas.map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('');
   renderLearnGames();

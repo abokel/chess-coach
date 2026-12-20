@@ -148,7 +148,7 @@ async def run(url):
         check(await pg.inner_text("#t-learn") == "Learn", "the tab is called Learn")
         # Black repertoire: the Caro-Kann course, its board seen from Black's side, and playing on after a line
         await pg.click('[data-course="caro"]'); await pg.wait_for_timeout(300)
-        check("Caro-Kann" in await pg.inner_text("#lname") and await pg.locator("#llines .lline").count() == 10, "the Caro-Kann course opens")
+        check("Caro-Kann" in await pg.inner_text("#lname") and await pg.locator("#llines .lline").count() == await pg.evaluate("ChessCoach.LEARN.C.lines.length") >= 60, "the Caro-Kann course opens with all its lines")
         await pg.click("#lgo"); await pg.wait_for_timeout(200); await pg.click('[data-lv="play"]'); await pg.wait_for_timeout(100)
         await drill_line(pg)
         check("No mistakes" in await pg.inner_text("#lfb"), "a Caro-Kann line drills as Black (White's moves play automatically)")

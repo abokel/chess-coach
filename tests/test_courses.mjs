@@ -1,8 +1,8 @@
 // Opening course test: every line is legal, the repertoire gives one move per position, every note
 // lands on a move, games are followed through the course, and spaced repetition schedules correctly.
 // No engine needed. Run: node tests/test_courses.mjs
-// (The lines themselves were checked with Stockfish at depth 20: every course move is within 1.5% win
-// chance of the engine's best.)
+// (The lines themselves were checked with Stockfish: London moves within 1.5% win chance of the engine's
+// best at depth 20, Caro-Kann and Slav moves within 1% at depth 18-20.)
 import { createRequire } from 'module';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -37,19 +37,19 @@ const game = pgn => { const c = new Chess(); const fens = [c.fen()], moves = [];
 let g = game('1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Bd3');
 let f = Courses.follow(C, g.fens, g.moves);
 check(f.end === 'you' && f.played === 'Bd3' && f.expected === 'Nbd2' && f.i === 10 && f.lines.includes('main'), 'follow: finds where you left the course');
-g = game('1.d4 d5 2.Bf4 c6 3.e3');
+g = game('1.d4 d5 2.Bf4 a6 3.e3');
 f = Courses.follow(C, g.fens, g.moves);
-check(f.end === 'them' && f.played === 'c6' && f.inCourse === 3, 'follow: finds an uncovered reply');
-g = game('1.d4 Nf6 2.Bf4 d5 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Bd6 7.Bg3 O-O 8.Bd3 b6 9.Ne5');
+check(f.end === 'them' && f.played === 'a6' && f.inCourse === 3, 'follow: finds an uncovered reply');
+g = game('1.d4 Nf6 2.Bf4 d5 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Bd6 7.Bg3 O-O 8.Bd3 b6 9.e4 Be7 10.e5');
 f = Courses.follow(C, g.fens, g.moves);
-check(f.end === 'done' && f.inCourse === 15, 'follow: transpositions count as the course (' + f.end + ' ' + f.inCourse + ')');
+check(f.end === 'done' && f.inCourse === 19, 'follow: transpositions count as the course (' + f.end + ' ' + f.inCourse + ')');
 
 g = game('1.d4 d5 2.Bf4 Nf6 3.Nf3 e6 4.e3 c5 5.c3 Nc6 6.Bd3');
 f = Courses.follow(C, g.fens, g.moves);
 check(f.end === 'you' && f.played === 'Bd3' && f.i === 10, 'follow: a move-order transposition is not a departure (' + f.end + ' ' + f.played + ')');
-g = game('1.d4 d5 2.Bf4 Nf6 3.Nf3 g6 4.e3 Bg7');
+g = game('1.d4 d5 2.Bf4 Nf6 3.Nc3 e6 4.Nb5 Bd6 5.Nxd6+ cxd6');
 f = Courses.follow(C, g.fens, g.moves);
-check(f.end === 'you' && f.played === 'Nf3' && f.i === 4, 'follow: a real departure is still found');
+check(f.end === 'you' && f.played === 'Nc3' && f.i === 4, 'follow: a real departure is still found');
 
 // spaced repetition
 let s = Courses.grade(null, true, 100);
