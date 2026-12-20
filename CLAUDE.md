@@ -33,7 +33,8 @@ data/openings.json   opening book: hashed positions + names, built from lichess 
 tools/mkbook.mjs     rebuilds data/openings.json
 tests/               classifier, report, course and online-update tests, fixture generator, browser e2e test
 build.py             -> dist/web/, dist/Chess Coach/, dist/Chess Coach.zip, dist/release/ (online update assets)
-tools/release.py     publishes dist/release as a GitHub release (needs gh)
+tools/release.py     publishes dist/release as a GitHub release by hand (needs gh); normally the
+                     .github/workflows/release.yml workflow does it on every push to main
 ```
 
 ## Commands
@@ -77,7 +78,7 @@ The e2e test can reuse an engine instead of downloading one: set `STOCKFISH` to 
 - Supervisor: running `chess_coach.py` starts `supervise()`, which runs the real program as a child (`CHESS_COACH_CHILD=1`, stdin a pipe so the child quits if the supervisor dies) and starts it again when it exits with `RESTART_CODE` (3). `--no-supervisor` runs it directly. The child leaves through `os._exit` (`run_child`), because the stdin watcher thread would block a normal exit.
 - Updates: `find_update()` looks in Downloads and Desktop for `chess*coach*.zip` files holding a Chess Coach program (`<top>/chess_coach.py` with a `VERSION` line + `<top>/web/index.html`) newer than `VERSION`. `GET /api/update/check` returns `{version, data, found}`. `POST /api/update/install {version}` installs the found zip; `POST /api/update/upload` (zip body) installs an uploaded one. Both need the `X-Chess-Coach: update` header and a same-origin (or absent) Origin, so no other website can trigger an install. `apply_update` skips `engine/`, databases and unsafe paths, writes only changed files (backed up first in `backups/version-<old>`, three kept), saves a changed launcher as `<name>.new` (a running .bat/.command must not be overwritten), then `schedule_restart()` exits with code 3 and the new process rebinds the same port (`restart.json`) so the page can reload. The page polls `/api/info` until the version changes.
 - Online updates: `UPDATE_REPO` ("owner/name", stamped by build.py from `CHESS_COACH_REPO` or `update_repo.txt`; empty = off). `check_online()` reads `https://github.com/<repo>/releases/latest/download/version.json` (`{version, tag, zip, sha256, notes}`, validated, cached 1 h, 10 s timeout) and `/api/update/check` adds `online` and `repo`. `POST /api/update/install {version, source: "online"}` downloads `releases/download/<tag>/<zip>` (`gh_get`: only github.com and GitHub's download hosts, redirects checked, 64 MB cap), checks the sha256, keeps a copy in `DATA_DIR/updates`, then installs like a local zip. The page shows "Update available" and a "Check for updates" button (`?force=1`).
-- To ship an update: `python build.py`, then `python tools/release.py` (publishes a GitHub release on `update_repo.txt`, which every installed copy offers as an update). Without the feed, send `dist/Chess Coach.zip`: saved to Downloads, the app offers Install in its bar.
+- To ship an update: push to `main`. The GitHub Actions workflow `.github/workflows/release.yml` runs the unit tests, builds (version = UTC build time, notes = the commit's first line) and publishes a release with `Chess-Coach.zip` and `version.json`; every installed copy then offers it. Cloud Claude sessions can't create releases directly (the API refuses), which is why the workflow does it. `tools/release.py` does the same by hand with an authenticated `gh`. Without the feed, send `dist/Chess Coach.zip`: saved to Downloads, the app offers Install in its bar.
 
 ## How the page works (src/index.src.html, app module)
 

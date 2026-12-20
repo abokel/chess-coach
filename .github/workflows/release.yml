@@ -1,0 +1,49 @@
+# Builds Chess Coach and publishes it as a GitHub release. Installed copies check the latest release's
+# version.json and offer the update (see "Online updates" in CLAUDE.md).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "app/**", "data/**", "vendor/**", "build.py", "update_repo.txt", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Tests (no engine needed)
+        run: |
+          node tests/test_classify.mjs
+          node tests/test_profile.mjs
+          node tests/test_courses.mjs
+      - name: Build
+        env:
+          CHESS_COACH_NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          export CHESS_COACH_VERSION=$(date -u +%Y.%m.%d.%H%M)
+          export CHESS_COACH_NOTES="$(printf '%s' "$CHESS_COACH_NOTES" | head -n 1)"
+          python build.py
+          python tests/test_update.py
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(python -c "import json; print(json.load(open('dist/release/version.json'))['tag'])")
+          VER=$(python -c "import json; print(json.load(open('dist/release/version.json'))['version'])")
+          gh release create "$TAG" dist/release/Chess-Coach.zip dist/release/version.json \
+            --repo "$GITHUB_REPOSITORY" --title "Chess Coach $VER" --notes "$(python -c "import json; print(json.load(open('dist/release/version.json'))['notes'] or 'Chess Coach update')")" --latest
