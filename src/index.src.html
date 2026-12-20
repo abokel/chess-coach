@@ -412,6 +412,10 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .sq.sel::before{content:"";position:absolute;inset:0;background:rgba(93,154,47,.45);z-index:0}
 .sq .md{position:absolute;inset:36%;border-radius:50%;background:rgba(30,30,30,.28);z-index:2}
 .sq .md.cap{inset:4%;background:none;border:5px solid rgba(30,30,30,.28)}
+.tboard{touch-action:none}.tboard .sq svg{cursor:grab}
+.sq.dragfrom svg{opacity:.35}
+.sq.dragover::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 4px rgba(255,255,255,.75);z-index:3}
+.dragghost{position:fixed;z-index:1000;pointer-events:none;cursor:grabbing;filter:drop-shadow(0 4px 6px rgba(0,0,0,.35))}
 .tpanel h2{font-size:22px;margin:0 0 6px}
 .tfb{margin:14px 0 4px;min-height:1.5em;font-size:16px;line-height:1.5}
 .tfb .ok{color:var(--acc2);font-weight:700}.tfb .no{color:#d8352a;font-weight:700}
@@ -889,7 +893,7 @@ function boardHtml(V, flip) {
   for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
     const file = flip ? 7 - col : col, rank = flip ? row + 1 : 8 - row;
     const sq = sqName(file, rank);
-    const dark = (file + rank) % 2 === 0;
+    const dark = (file + rank) % 2 === 1; // a1 (file 0, rank 1) is dark, h1 and d1 are light
     html += `<div class="sq${dark ? ' d' : ''}${hl.includes(sq) ? ' hl' : ''}${V.sel === sq ? ' sel' : ''}" data-sq="${sq}">`;
     if (row === 7) html += `<span class="cf">${'abcdefgh'[file]}</span>`;
     if (col === 0) html += `<span class="cr">${rank}</span>`;
@@ -3159,6 +3163,61 @@ $('rstop').addEventListener('click', async () => { await cancel(); rstatus('Stop
 
 const ro = new ResizeObserver(() => renderGraph()); ro.observe($('graph'));
 render();
+
+// ---------- drag and drop ----------
+// Pieces on the playable boards can be dragged as well as clicked. A drag replays the board's own click
+// logic: a click on the start square selects the piece (and shows its moves), a click on the drop square
+// makes the move. So every board keeps one source of truth for what a move does.
+function enableDrag(board) {
+  let st = null, suppress = 0;
+  const sqAt = (x, y) => { const el = document.elementFromPoint(x, y); const q = el && el.closest('[data-sq]'); return q && board.contains(q) ? q : null; };
+  const click = el => el && el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const cur = sq => board.querySelector(`[data-sq="${sq}"]`);
+  board.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const q = e.target.closest('[data-sq]');
+    if (!q || !q.querySelector('svg')) return;
+    st = { sq: q.dataset.sq, x: e.clientX, y: e.clientY, drag: false, ghost: null, over: null };
+    e.preventDefault();
+  });
+  window.addEventListener('pointermove', e => {
+    if (!st) return;
+    if (!st.drag) {
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 5) return;
+      // select the piece through the board's click handler (unless it is selected already)
+      if (!cur(st.sq).classList.contains('sel')) click(cur(st.sq));
+      const q = cur(st.sq);
+      if (!q || !q.classList.contains('sel') || !q.querySelector('svg')) { st = null; return; } // not yours to move
+      const r = q.getBoundingClientRect(), g = q.querySelector('svg').cloneNode(true);
+      g.classList.add('dragghost'); g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+      document.body.appendChild(g);
+      Object.assign(st, { drag: true, ghost: g, size: r.width });
+      document.body.style.cursor = 'grabbing';
+    }
+    st.ghost.style.left = e.clientX - st.size / 2 + 'px'; st.ghost.style.top = e.clientY - st.size / 2 + 'px';
+    const from = cur(st.sq); if (from) from.classList.add('dragfrom');
+    const o = sqAt(e.clientX, e.clientY);
+    if (st.over && st.over !== o) st.over.classList.remove('dragover');
+    if (o) o.classList.add('dragover');
+    st.over = o;
+  });
+  const end = e => {
+    if (!st) return;
+    const s0 = st; st = null;
+    if (!s0.drag) return; // a plain click: the click handler does the rest
+    s0.ghost.remove(); document.body.style.cursor = '';
+    board.querySelectorAll('.dragfrom,.dragover').forEach(el => el.classList.remove('dragfrom', 'dragover'));
+    suppress = performance.now() + 400; // swallow the click the browser fires after the drag
+    const t = e.type === 'pointerup' ? sqAt(e.clientX, e.clientY) : null;
+    // the drop square: a legal target (it shows a move dot) makes the move; anywhere else the piece snaps
+    // back and stays selected
+    if (t && t.dataset.sq !== s0.sq && t.querySelector('.md')) click(t);
+  };
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  board.addEventListener('click', e => { if (e.isTrusted && performance.now() < suppress) { e.stopImmediatePropagation(); suppress = 0; } }, true);
+}
+for (const id of ['tboard', 'lboard', 'plboard']) enableDrag($(id));
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
