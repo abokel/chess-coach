@@ -17,14 +17,18 @@ Options:  --port 8765   --engines N   --no-browser   --data DIR
 Uses only the Python standard library (Python 3.8 or newer).
 """
 import argparse
+import hmac
 import io
+import ipaddress
 import json
 import os
 import platform
 import queue
 import re
+import secrets
 import shutil
 import signal
+import socket
 import sqlite3
 import ssl
 import subprocess
@@ -801,7 +805,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._file("openings.json")
         if path == "/api/info":
             return self._json(200, {"app": True, "version": VERSION, "engines": len(POOL.engines) if POOL else 0,
-                                    "engine": POOL.name if POOL else "", "error": ENGINE_ERROR, "saved": KVS.counts()})
+                                    "engine": POOL.name if POOL else "", "error": ENGINE_ERROR, "saved": KVS.counts(),
+                                    "phone": isinstance(self, LanHandler)})
+        if path == "/api/lan":
+            return self._json(200, lan_state())
+        if path == "/api/lan/qr":
+            st = lan_state()
+            try:
+                u = st["urls"][int((urllib.parse.parse_qs(url.query).get("i") or ["0"])[0])]
+            except (ValueError, IndexError):
+                return self._json(404, {"error": "phone access is off"})
+            svg = qr_svg(u["url"] + "?code=" + st["code"])
+            return self._send(200, svg, "image/svg+xml") if svg else self._json(404, {"error": "no QR library"})
         if path == "/api/update/check":
             f = find_update()
             o = check_online(force="force=1" in (url.query or ""))
@@ -846,6 +861,22 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/lan":
+            # turning phone access on opens a port to the network: only this app's own page may do it (the
+            # custom header makes other websites' requests need a preflight, which is never approved)
+            if self.headers.get("X-Chess-Coach") != "lan":
+                return self._json(403, {"error": "forbidden"})
+            try:
+                req = json.loads(self._body(4096) or b"{}")
+            except Exception:
+                return self._json(400, {"error": "bad request"})
+            if req.get("newcode"):
+                new_lan_code()
+            if req.get("on") is True:
+                lan_start()
+            elif req.get("on") is False:
+                lan_stop()
+            return self._json(200, lan_state())
         if path == "/api/stop":
             if POOL:
                 POOL.stop()
@@ -996,6 +1027,239 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
 
+
+# ---------- phone access: a second listener for the home network, behind an access code ----------
+# The main server only answers 127.0.0.1. Phone access opens another port on every network interface
+# (0.0.0.0), so a phone on the same Wi-Fi (or on Tailscale) can use the app. Every request there needs the
+# access code (once, then a cookie). Installing updates and changing phone access stay local-only.
+LAN = {"server": None, "port": None}
+LAN_LOCK = threading.Lock()
+LAN_FAILS = {}  # client ip -> times of wrong codes
+LAN_COOKIE = "cc_phone"
+
+
+def settings_path():
+    return os.path.join(DATA_DIR, "settings.json")
+
+
+def load_settings():
+    try:
+        with open(settings_path(), encoding="utf-8") as f:
+            s = json.load(f)
+            return s if isinstance(s, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_settings(**kw):
+    s = load_settings()
+    s.update(kw)
+    tmp = settings_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.replace(tmp, settings_path())
+    return s
+
+
+def new_lan_code():
+    """A 6-digit code to type on the phone, and the long random token its cookie carries."""
+    code = "%06d" % secrets.randbelow(10 ** 6)
+    save_settings(lan_code=code, lan_token=secrets.token_urlsafe(32))
+    return code
+
+
+def lan_ips():
+    """This computer's addresses on private networks (home Wi-Fi/Ethernet) and Tailscale, best first."""
+    found = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))  # no packet is sent; this just picks the outgoing interface
+        found.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except OSError:
+        pass
+    out = []
+    for ip in found:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        ts = a in ipaddress.ip_network("100.64.0.0/10")
+        if a.is_loopback or a.is_link_local or not (a.is_private or ts):
+            continue
+        out.append({"ip": ip, "kind": "tailscale" if ts else "wifi"})
+    out.sort(key=lambda x: (x["kind"] == "tailscale", not x["ip"].startswith("192.168."), x["ip"]))
+    return out
+
+
+def lan_state():
+    s = load_settings()
+    on = LAN["server"] is not None
+    urls = [dict(x, url="http://%s:%d/" % (x["ip"], LAN["port"])) for x in lan_ips()] if on else []
+    return {"on": on, "port": LAN["port"], "code": s.get("lan_code") if on else None, "urls": urls,
+            "error": LAN.get("error")}
+
+
+def lan_start(port=None, wait=0):
+    with LAN_LOCK:
+        if LAN["server"]:
+            return True
+        s = load_settings()
+        if not s.get("lan_code") or not s.get("lan_token"):
+            new_lan_code()
+        first = int(port or s.get("lan_port") or 8766)
+        server = None
+        deadline = time.time() + wait
+        while wait and not server and time.time() < deadline:
+            try:
+                server = ThreadingHTTPServer(("0.0.0.0", first), LanHandler)
+            except OSError:
+                time.sleep(0.3)
+        for p in [] if server else [first] + [q for q in range(8766, 8786) if q != first]:
+            try:
+                server = ThreadingHTTPServer(("0.0.0.0", p), LanHandler)
+                break
+            except OSError:
+                continue
+        if not server:
+            LAN["error"] = "No free network port between 8766 and 8785."
+            return False
+        server.daemon_threads = True
+        LAN.update(server=server, port=server.server_address[1], error=None)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        save_settings(lan=True, lan_port=LAN["port"])
+        for u in lan_state()["urls"]:
+            log("Phone access: %s (code %s)" % (u["url"], load_settings().get("lan_code")))
+        return True
+
+
+def lan_stop(remember=True):
+    with LAN_LOCK:
+        server = LAN["server"]
+        LAN["server"] = None
+        if server:
+            threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
+        if remember:
+            save_settings(lan=False)
+
+
+def qr_svg(text):
+    """The text as a QR code (SVG), or None if the QR library is missing."""
+    try:
+        from qrcodegen import QrCode
+    except Exception:
+        return None
+    qr = QrCode.encode_text(text, QrCode.Ecc.MEDIUM)
+    n, b = qr.get_size(), 3
+    path = "".join("M%d,%dh1v1h-1z" % (x + b, y + b) for y in range(n) for x in range(n) if qr.get_module(x, y))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges">'
+            '<rect width="100%%" height="100%%" fill="#fff"/><path d="%s" fill="#000"/></svg>' % (n + 2 * b, n + 2 * b, path))
+
+
+LOGIN_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess Coach</title><style>body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#22211e;color:#ecebe7;display:grid;place-items:center;min-height:100vh}
+form{background:#2d2b27;border:1px solid #3b3934;border-radius:14px;padding:24px;width:min(340px,90vw)}h1{font-size:24px;margin:0 0 6px}
+p{color:#a7a49c;font-size:15px;margin:0 0 16px}input{width:100%%;box-sizing:border-box;font-size:28px;letter-spacing:.3em;text-align:center;padding:10px;border-radius:8px;border:1px solid #3b3934;background:#22211e;color:#ecebe7}
+button{margin-top:14px;width:100%%;min-height:48px;border:0;border-radius:8px;background:#5d9a2f;color:#fff;font-size:18px;font-weight:700}.err{color:#f28b82}</style></head>
+<body><form method="post" action="/phone-login"><h1>Chess Coach</h1><p>Enter the access code shown on your computer, under Phone access.</p>%s
+<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus aria-label="Access code">
+<button>Open Chess Coach</button></form></body></html>"""
+
+
+class LanHandler(Handler):
+    """The phone listener: the same app, behind the access code."""
+    LAN_ONLY_LOCAL = ("/api/update/install", "/api/update/upload", "/api/lan")
+
+    def _host_ok(self):
+        return True  # any address of this computer; the access code protects it instead
+
+    def _authed(self):
+        tok = load_settings().get("lan_token") or ""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == LAN_COOKIE and tok and hmac.compare_digest(v, tok):
+                return True
+        return False
+
+    def _blocked(self):
+        ip = self.client_address[0]
+        now = time.time()
+        LAN_FAILS[ip] = [t for t in LAN_FAILS.get(ip, []) if now - t < 600]
+        return len(LAN_FAILS[ip]) >= 8
+
+    def _try_code(self, code):
+        """True and a cookie if the code is right. Eight wrong codes from one device lock it out for 10 minutes."""
+        if self._blocked():
+            return None
+        s = load_settings()
+        if code and s.get("lan_code") and hmac.compare_digest(str(code), s["lan_code"]):
+            LAN_FAILS.pop(self.client_address[0], None)
+            return "%s=%s; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax" % (LAN_COOKIE, s["lan_token"])
+        LAN_FAILS.setdefault(self.client_address[0], []).append(time.time())
+        return False
+
+    def _redirect(self, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _login(self, msg=""):
+        self._send(401, LOGIN_PAGE % ('<p class="err">%s</p>' % msg if msg else ""), "text/html; charset=utf-8")
+
+    def _gate(self):
+        """Returns True when the request may go on to the app."""
+        url = urllib.parse.urlsplit(self.path)
+        if self.command == "POST" and url.path == "/phone-login":
+            try:
+                code = urllib.parse.parse_qs(self._body(4096).decode("utf-8", "replace")).get("code", [""])[0].strip()
+            except ValueError:
+                code = ""
+            c = self._try_code(code)
+            if c:
+                self._redirect(c)
+            else:
+                self._login("Too many wrong codes. Wait 10 minutes and try again." if c is None else "That code isn't right. Check it on your computer.")
+            return False
+        q = urllib.parse.parse_qs(url.query)
+        if self.command == "GET" and "code" in q:  # the QR code carries the code: log in and drop it from the address
+            c = self._try_code(q["code"][0].strip())
+            if c:
+                self._redirect(c)
+            else:
+                self._login("Too many wrong codes. Wait 10 minutes and try again." if c is None else "That code has changed. Scan the new QR code or type the code.")
+            return False
+        if not self._authed():
+            if self.command == "GET" and url.path in ("/", "/index.html"):
+                self._login()
+            else:
+                self._json(401, {"error": "Enter the access code first."})
+            return False
+        if url.path.startswith(self.LAN_ONLY_LOCAL):
+            self._json(403, {"error": "Only possible on the computer itself."})
+            return False
+        return True
+
+    def do_GET(self):
+        if self._gate():
+            super().do_GET()
+
+    def do_POST(self):
+        if self._gate():
+            super().do_POST()
+
+    def do_PUT(self):
+        if self._gate():
+            super().do_PUT()
+
+
 def already_running(port):
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/api/info" % port, timeout=1.5) as r:
@@ -1124,6 +1388,8 @@ def main():
     log("Chess Coach is running at " + url)
     log("Saved data: " + DATA_DIR)
     log("Keep this window open while you use it. Close it (or press Ctrl+C) to quit.")
+    if load_settings().get("lan"):
+        lan_start(wait=10 if args.restart else 0)
     if not args.no_browser and PORT != want:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
@@ -1132,6 +1398,7 @@ def main():
         pass
     finally:
         log("Shutting down...")
+        lan_stop(remember=False)
         server.server_close()
         if POOL:
             POOL.quit()

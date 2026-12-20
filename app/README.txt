@@ -46,6 +46,19 @@ USE IT
      Endgame drills (mates, king and pawn, Lucena, Philidor) are played against
      full-strength Stockfish, and you can play a full game at 7 strength levels.
 
+  6. Analysis: set up any position (play moves, paste a FEN or moves, or place pieces)
+     and see Stockfish's best lines. The tree grows as you explore: "+" on a move asks
+     Stockfish for the best replies there.
+
+ON YOUR PHONE
+  Click "Phone access" at the bottom of the app and turn it on. Scan the QR code with
+  your phone's camera (the phone must be on the same Wi-Fi), or open the address shown
+  and type the 6-digit code. Stockfish keeps running on the computer, so the computer
+  must stay on with Chess Coach open. The first time, Windows may ask whether Python can
+  use the network: allow it on private networks. "New code" signs every phone out.
+  Away from home: install Tailscale (free) on the computer and the phone, signed in to
+  the same account; its address then shows in the same window. Don't use port forwarding.
+
 YOUR DATA
   Your saved games, analyses, training and opening progress live outside this folder:
     Windows: %LOCALAPPDATA%\Chess Coach   (paste that into the File Explorer address bar)

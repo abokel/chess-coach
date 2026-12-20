@@ -85,7 +85,7 @@ def main():
 
     prog = os.path.join(DIST, "Chess Coach")
     os.makedirs(os.path.join(prog, "web"), exist_ok=True)  # keeps engine/ and chess_coach.db if present
-    for name in ("README.txt", "Start Chess Coach (Windows).bat", "Start Chess Coach (Mac).command"):
+    for name in ("README.txt", "Start Chess Coach (Windows).bat", "Start Chess Coach (Mac).command", "qrcodegen.py"):
         shutil.copy(os.path.join(APP, name), prog)
     # Stamp the build time as the version: the updater installs a zip only if its version is newer.
     version = os.environ.get("CHESS_COACH_VERSION") or datetime.datetime.now().strftime("%Y.%m.%d.%H%M")

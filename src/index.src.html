@@ -56,6 +56,8 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .acct{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px}
 .acct .in{max-width:1240px;margin:0 auto;display:flex;gap:10px 14px;flex-wrap:wrap;align-items:end}
 .acct label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+@media(max-width:600px){.acct .in{display:grid;grid-template-columns:1fr 1fr;gap:8px}.acct input,.acct select{width:100%}}
+body.ontab-analysis .acct{display:none}
 .acct input{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:16px;color:var(--ink);width:14em;max-width:100%}
 </style>
 <div class="acct"><div class="in">
@@ -528,6 +530,12 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lmoves button.on{background:var(--acc);color:#fff}
 .lmoves button.fut{color:var(--mute)}
 .lmoves .n{color:var(--mute);padding-left:4px}
+.lancard{max-width:760px;margin:0 auto}
+.lanqr{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start;margin:6px 0 12px}
+@media(max-width:600px){.lanqr{grid-template-columns:minmax(0,1fr)}.lanqr img{justify-self:center}}
+.lanqr img{border-radius:8px;background:#fff;width:220px;height:220px}
+.lanqr ol{margin:0;padding-left:20px}.lanqr li{margin:0 0 8px}
+.lanurl{font-size:18px;word-break:break-all}.lancode{font-size:24px;letter-spacing:.15em;font-variant-numeric:tabular-nums}
 .playov{position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto;padding:24px 16px}
 .playcard{max-width:1100px;margin:0 auto}
 .bwrap.noev{grid-template-columns:minmax(0,1fr)}.bwrap.noev .evbar{display:none}
@@ -794,7 +802,11 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
   </div>
 </section>
 
-<footer class="appfoot" id="appfoot" hidden><span id="appver"></span><span>Saved data: <code id="appdata"></code></span><button class="btn" id="updcheck" hidden>Check for updates</button><label class="btn" style="display:inline-flex;align-items:center">Install an update from a .zip<input type="file" id="updfile" accept=".zip,application/zip" hidden></label></footer>
+<section id="lanov" class="playov" hidden aria-label="Phone access">
+  <div class="card lancard"><div class="phead"><h2>Use Chess Coach on your phone</h2><button class="btn" id="lanclose">Close</button></div><div id="lanbody"></div></div>
+</section>
+
+<footer class="appfoot" id="appfoot" hidden><span id="appver"></span><span>Saved data: <code id="appdata"></code></span><button class="btn" id="updcheck" hidden>Check for updates</button><button class="btn" id="lanbtn" hidden>📱 Phone access</button><label class="btn" style="display:inline-flex;align-items:center">Install an update from a .zip<input type="file" id="updfile" accept=".zip,application/zip" hidden></label></footer>
 
 <!--SPRITE-->
 
@@ -1332,7 +1344,7 @@ $('updfile').addEventListener('change', e => {
   const f = e.target.files[0]; e.target.value = '';
   if (f) installUpdate({ url: '/api/update/upload', type: 'application/zip', body: f });
 });
-appReady.then(a => { if (a) checkUpdate(); });
+appReady.then(a => { if (a && !a.phone) checkUpdate(); }); // updates install on the computer only
 // The program's engine answer ({bestmove, lines}) -> the page's position object.
 function fromApi(d, stm, multipv = 2) {
   const L = (d && d.lines) || {};
@@ -3437,6 +3449,7 @@ $('lhome').addEventListener('click', async e => {
 
 async function showTab(t) {
   for (const k of ['review', 'report', 'learn', 'analysis']) { $('t-' + k).setAttribute('aria-selected', t === k); $('tab-' + k).hidden = t !== k; }
+  document.body.classList.toggle('ontab-analysis', t === 'analysis'); // the account fields don't apply there
   if (t === 'review') renderGraph(); else if (t === 'report') drawTrend();
   else if (t === 'analysis') { if (!AN.root) anSet(START_FEN); }
   else { await loadCourse(); if (!LEARN.S) renderLearn(); }
@@ -3753,6 +3766,57 @@ function anEditDone() {
   anSet(b.fen());
 }
 $('anhere').addEventListener('click', () => { if (S.game) openAnalysis(S.game.fens[S.view ? S.view.i : S.ply]); });
+
+// ---------- phone access (program only): use the app from a phone on the same Wi-Fi ----------
+const LANUI = { st: null };
+async function lanCall(body) {
+  const r = await fetch('/api/lan', body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Chess-Coach': 'lan' }, body: JSON.stringify(body) } : {});
+  if (!r.ok) throw new Error('phone access ' + r.status);
+  LANUI.st = await r.json();
+  renderLan();
+}
+function renderLan() {
+  const st = LANUI.st; if (!st) return;
+  $('lanbtn').textContent = st.on ? '📱 Phone access: on' : '📱 Phone access';
+  let h = '';
+  if (!st.on) {
+    h = `<p>Use Chess Coach on your phone while this computer runs it. Stockfish keeps running here, so analysis on the phone is just as fast.</p>
+      <p class="small">It opens Chess Coach to your home network, behind a 6-digit access code. Nothing is put on the internet.</p>`
+      + (st.error ? `<p class="err">${esc(st.error)}</p>` : '')
+      + '<div class="row"><button class="btn go" data-lan="on">Turn on phone access</button></div>';
+  } else {
+    const wifi = st.urls.filter(u => u.kind === 'wifi'), ts = st.urls.filter(u => u.kind === 'tailscale');
+    const main = wifi[0] || ts[0];
+    h = main ? `<div class="lanqr"><img src="/api/lan/qr?i=${st.urls.indexOf(main)}&c=${esc(st.code)}" alt="QR code that opens Chess Coach on your phone" width="220" height="220"><div>
+        <ol><li>Connect your phone to the <b>same Wi-Fi</b> as this computer.</li>
+        <li>Scan the QR code with the phone's camera (it logs in by itself), or open<br><b class="lanurl">${esc(main.url)}</b></li>
+        <li>If it asks, enter the access code <b class="lancode">${esc(st.code)}</b></li></ol>
+        <p class="small">Tip: add it to your home screen from the browser's menu, so it opens like an app.</p></div></div>`
+      : '<p class="err">This computer has no home-network address right now. Connect it to Wi-Fi or a cable, then close and reopen this window.</p>';
+    if (wifi.length > 1) h += `<p class="small">Other addresses of this computer: ${wifi.slice(1).map(u => esc(u.url)).join(', ')}</p>`;
+    h += ts.length ? `<p class="small"><b>Away from home (Tailscale):</b> ${ts.map(u => esc(u.url)).join(', ')}</p>`
+      : '<p class="small"><b>Away from home:</b> install the free Tailscale app on this computer and your phone and sign in to both with the same account. An extra address that works from anywhere then shows up here. Don\'t use port forwarding: it would put Chess Coach on the open internet.</p>';
+    h += `<p class="small">The first time, Windows may ask whether Python can use the network: allow it on <b>private</b> networks. This computer must stay on with Chess Coach open. Installing updates only works on the computer.</p>
+      <div class="row"><button class="btn" data-lan="newcode" title="Phones that are signed in have to enter the new code">New code (signs phones out)</button><button class="btn" data-lan="off">Turn off</button></div>`;
+  }
+  $('lanbody').innerHTML = h;
+}
+$('lanbtn').addEventListener('click', async () => { $('lanov').hidden = false; try { await lanCall(); } catch { $('lanbody').innerHTML = '<p class="err">Phone access needs the newest version of the program.</p>'; } });
+$('lanclose').addEventListener('click', () => { $('lanov').hidden = true; });
+$('lanov').addEventListener('click', async e => {
+  const t = e.target.closest('[data-lan]'); if (!t) return;
+  t.disabled = true;
+  const k = t.dataset.lan;
+  try { await lanCall(k === 'on' ? { on: true } : k === 'off' ? { on: false } : { newcode: true }); }
+  catch { $('lanbody').insertAdjacentHTML('beforeend', '<p class="err">That didn\'t work. Try again.</p>'); }
+  finally { t.disabled = false; }
+});
+appReady.then(a => {
+  if (!a) return;
+  if (a.phone) { $('appfoot').hidden = false; $('appver').textContent = 'Connected to Chess Coach on your computer (version ' + a.version + ')'; $('appdata').parentElement.hidden = true; return; }
+  $('lanbtn').hidden = false;
+  fetch('/api/lan').then(r => r.ok ? r.json() : null).then(j => { if (j) { LANUI.st = j; renderLan(); } }).catch(() => {});
+});
 
 // ---------- drag and drop ----------
 // Pieces on the playable boards can be dragged as well as clicked. A drag replays the board's own click

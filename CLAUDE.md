@@ -27,7 +27,8 @@ src/courses.js       opening courses (London, Caro-Kann, Slav as annotated lines
                      repetition, follow() = how a game went through the course, ENDGAMES (drill positions).
                      Placeholder /*COURSES*/
 app/chess_coach.py   the program: engine download/pool, HTTP API, SQLite key-value store
-app/*.bat|*.command  double-click launchers; app/README.txt ships with the program
+app/*.bat|*.command  double-click launchers; app/README.txt ships with the program;
+                     app/qrcodegen.py (QR codes for phone access, MIT)
 vendor/              chess.js 1.4.0 ESM (BSD-2) and the piece sprite (Cburnett, CC BY-SA 3.0)
 data/openings.json   opening book: hashed positions + names, built from lichess chess-openings (CC0)
 tools/mkbook.mjs     rebuilds data/openings.json
@@ -59,7 +60,7 @@ The e2e test can reuse an engine instead of downloading one: set `STOCKFISH` to 
 
 - Engine: `find_engine()` tries `STOCKFISH`, then `engine/engine.json`, then `engine/stockfish*` (in the data folder), then PATH. Otherwise it downloads from `github.com/official-stockfish/Stockfish/releases/download/sf_18/` and falls back across builds: avx2, then sse41-popcnt, then plain x86-64 (each is tested with `uci`). Use sf_18, not sf_19: sf_19 switched to "universal binaries" with different asset names that we couldn't verify.
 - Pool: one engine per logical CPU (`os.cpu_count()`), no cap, so analysis uses every core. Each engine runs Threads 1, Hash 32, MultiPV 2 (about 85 MB of its own memory each). Override with `--engines N`.
-- API (bound to 127.0.0.1, Host header checked):
+- API (bound to 127.0.0.1, Host header checked; phone access adds a second listener, see below):
   - `GET /api/info`
   - `POST /api/eval {fen, moves[], depth, multipv?}` returns `{bestmove, lines:{1:{ev,pv,depth},2:{...}}}`, with ev from the side to move's point of view. `multipv` (1-5, default 2) sets how many lines; the engine goes back to MultiPV 2 afterwards
   - `POST /api/evalbatch {fen, moves[], indices[], depth}` streams NDJSON, one `{i, r}` line per position as it finishes (`r` as in `/api/eval`), spread across the whole pool. The page uses this, not `/api/eval`: browsers allow only 6 open connections per host, so one request per position could never keep more than 6 engines busy.
@@ -69,6 +70,13 @@ The e2e test can reuse an engine instead of downloading one: set `STOCKFISH` to 
   - `GET /api/kvkeys/<ns>`: every key in a namespace (the page uses it to know which games are analyzed at which depth)
   - `GET /api/fetch?url=&accept=`: a streaming proxy, allowlisted to api.chess.com and lichess.org
 - Input to the engine is validated (FEN regex, UCI move regex, depth 1 to 40), so nothing can inject UCI commands.
+
+## Phone access (app/chess_coach.py "phone access" section + `LANUI` in the page)
+
+- Off by default. "Phone access" in the footer (computer only) calls `POST /api/lan {on | newcode}` (needs the `X-Chess-Coach: lan` header, so other websites can't trigger it) and `GET /api/lan` (`{on, port, code, urls[{ip, kind: wifi|tailscale, url}]}`), `GET /api/lan/qr?i=N` (SVG QR of `url?code=...`, made with the vendored `app/qrcodegen.py`, Nayuki, MIT).
+- `lan_start()` opens a second `ThreadingHTTPServer` on `0.0.0.0`, port 8766 (or the next free up to 8785, saved), with `LanHandler`: any Host, but every request needs the cookie `cc_phone` (= `lan_token`); `/phone-login` (form) or `?code=` (the QR link) checks the 6-digit `lan_code` and sets it (1 year, HttpOnly, SameSite=Lax), then redirects to `/`. Without it: a login page for `/`, 401 for the rest. 8 wrong codes from one IP in 10 minutes lock that IP out. `/api/update/install|upload` and `/api/lan*` are refused there. `/api/info` returns `phone: true` there, and the page hides the updater and the Phone access button.
+- Settings live in `DATA_DIR/settings.json` (`lan`, `lan_port`, `lan_code`, `lan_token`); with `lan` on, the program turns phone access back on at start (after an update it waits up to 10 s for the old process to free the port). "New code" replaces code and token, so signed-in phones are signed out. `lan_ips()` lists private IPv4 addresses (home network) and 100.64.0.0/10 (Tailscale).
+- Test: `python tests/test_phone.py` (after build.py; Playwright).
 
 ## Saved data and updates (app/chess_coach.py)
 
