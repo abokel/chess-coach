@@ -3217,7 +3217,13 @@ function enableDrag(board) {
       // select the piece through the board's click handler (unless it is selected already)
       if (!cur(st.sq).classList.contains('sel')) click(cur(st.sq));
       const q = cur(st.sq);
-      if (!q || !q.classList.contains('sel') || !q.querySelector('svg')) { st = null; return; } // not yours to move
+      if (!q || !q.querySelector('svg')) { st = null; return; }
+      if (!q.classList.contains('sel')) {
+        // not selectable: not yours, or (play mode) the opponent is still to move. Your own piece may be picked
+        // up early; it only moves if the opponent has replied by the time you drop it (no premoves).
+        if (!(board.early && board.early.grab(st.sq) && !board.early.ready())) { st = null; return; }
+        st.early = true;
+      }
       const r = q.getBoundingClientRect(), g = q.querySelector('svg').cloneNode(true);
       g.classList.add('dragghost'); g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
       document.body.appendChild(g);
@@ -3225,19 +3231,32 @@ function enableDrag(board) {
       document.body.style.cursor = 'grabbing';
     }
     st.ghost.style.left = e.clientX - st.size / 2 + 'px'; st.ghost.style.top = e.clientY - st.size / 2 + 'px';
+    if (st.early) {
+      if (!board.early.grab(st.sq)) return cancel(); // the piece was captured meanwhile
+      if (board.early.ready()) { click(cur(st.sq)); if (cur(st.sq).classList.contains('sel')) st.early = false; } // your turn now: show the moves
+    }
     const from = cur(st.sq); if (from) from.classList.add('dragfrom');
     const o = sqAt(e.clientX, e.clientY);
     if (st.over && st.over !== o) st.over.classList.remove('dragover');
     if (o) o.classList.add('dragover');
     st.over = o;
   });
+  const clean = s0 => {
+    s0.ghost.remove(); document.body.style.cursor = '';
+    board.querySelectorAll('.dragfrom,.dragover').forEach(el => el.classList.remove('dragfrom', 'dragover'));
+    suppress = performance.now() + 400; // swallow the click the browser fires after the drag
+  };
+  const cancel = () => { const s0 = st; st = null; if (s0 && s0.drag) clean(s0); };
   const end = e => {
     if (!st) return;
     const s0 = st; st = null;
     if (!s0.drag) return; // a plain click: the click handler does the rest
-    s0.ghost.remove(); document.body.style.cursor = '';
-    board.querySelectorAll('.dragfrom,.dragover').forEach(el => el.classList.remove('dragfrom', 'dragover'));
-    suppress = performance.now() + 400; // swallow the click the browser fires after the drag
+    clean(s0);
+    if (s0.early) {
+      // picked up before your turn: dropped too soon, it just goes back
+      if (!board.early.ready() || !board.early.grab(s0.sq)) return;
+      click(cur(s0.sq));
+    }
     const t = e.type === 'pointerup' ? sqAt(e.clientX, e.clientY) : null;
     // the drop square: a legal target (it shows a move dot) makes the move; anywhere else the piece snaps
     // back and stays selected
@@ -3247,6 +3266,11 @@ function enableDrag(board) {
   window.addEventListener('pointercancel', end);
   board.addEventListener('click', e => { if (e.isTrusted && performance.now() < suppress) { e.stopImmediatePropagation(); suppress = 0; } }, true);
 }
+// play mode: your pieces can be picked up while Stockfish thinks (see enableDrag)
+$('plboard').early = {
+  grab: sq => PL.on && !PL.over && (PL.b.get(sq) || {}).color === PL.me,
+  ready: () => PL.on && !PL.over && !PL.thinking && PL.b.turn() === PL.me,
+};
 for (const id of ['tboard', 'lboard', 'plboard']) enableDrag($(id));
 }
 </script>
