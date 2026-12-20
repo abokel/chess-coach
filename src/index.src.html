@@ -459,6 +459,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lmoves .n{color:var(--mute);padding-left:4px}
 .playov{position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto;padding:24px 16px}
 .playcard{max-width:1100px;margin:0 auto}
+.bwrap.noev{grid-template-columns:minmax(0,1fr)}.bwrap.noev .evbar{display:none}
 .plvl{display:flex;gap:8px;align-items:center}.plvl select{min-height:38px}
 .lmoves span.m{padding:0 5px;border-radius:5px}.lmoves span.m.on{background:var(--acc);color:#fff}
 .ldev{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
@@ -655,9 +656,9 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
 <section id="play" class="playov" hidden aria-label="Play against Stockfish">
   <div class="card trainer playcard">
-    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><button class="btn" id="plexit">Close</button></div>
+    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><label class="small plvl"><input type="checkbox" id="plevon" checked> Eval bar</label><button class="btn" id="plexit">Close</button></div>
     <div class="tgrid">
-      <div><div class="pbar" id="plside"></div><div class="board tboard" id="plboard"></div></div>
+      <div><div class="pbar" id="plside"></div><div class="bwrap" id="plwrap"><div class="evbar" id="plev"><div class="w" id="plevw"></div><span class="t" id="plevt"></span><span class="b" id="plevb"></span></div><div class="board tboard" id="plboard"></div></div></div>
       <div class="tpanel">
         <h2 id="pltitle"></h2>
         <p class="sub" id="plctx"></p>
@@ -906,18 +907,23 @@ function boardHtml(V, flip) {
   return html;
 }
 function renderBoard() { $('board').innerHTML = boardHtml(boardModel(), S.flip); }
-function renderEval() {
-  const p = S.game && S.pos[S.view ? S.view.i : S.ply];
-  const wp = p ? Core.winPct(p.ev) : 50;
-  $('evw').style.height = wp + '%';
-  $('evbar').classList.toggle('fl', S.flip);
-  const txt = p ? Core.fmtEval(p.ev).replace('−', '-').replace(/^\+/, '') : '';
+// Eval bar: ids of the bar, its white part and the two labels; ev from White's side (null = level).
+function paintEval(ids, ev, flip) {
+  const [bar, w, t, bo] = ids.map($);
+  const wp = ev ? Core.winPct(ev) : 50;
+  w.style.height = wp + '%';
+  bar.classList.toggle('fl', flip);
+  let txt = ev ? Core.fmtEval(ev).replace('−', '-').replace(/^\+/, '') : '';
+  if (txt.length > 4) txt = txt.replace(/(\.\d)\d$/, '$1'); // -3.43 -> -3.4, so it fits the bar
   const whiteAhead = wp >= 50;
   // label sits on the side of the player who is ahead
-  const onBottom = whiteAhead !== S.flip;
-  $('evt').textContent = onBottom ? '' : txt; $('evb').textContent = onBottom ? txt : '';
-  $('evt').style.color = whiteAhead ? '#403d39' : '#f4f4f0';
-  $('evb').style.color = whiteAhead ? '#403d39' : '#f4f4f0';
+  const onBottom = whiteAhead !== flip;
+  t.textContent = onBottom ? '' : txt; bo.textContent = onBottom ? txt : '';
+  t.style.color = bo.style.color = whiteAhead ? '#403d39' : '#f4f4f0';
+}
+function renderEval() {
+  const p = S.game && S.pos[S.view ? S.view.i : S.ply];
+  paintEval(['evbar', 'evw', 'evt', 'evb'], p ? p.ev : null, S.flip);
 }
 function accOf(c) {
   const g = S.game; if (!g || S.res.length < g.moves.length || S.busy) return null;
@@ -2643,15 +2649,16 @@ const LEVELS = [
   { n: 'Master', d: 14, rnd: 0, p2: 0 },
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
-const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false };
+const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true };
 window.ChessCoach.PL = PL;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
 // o: {fen, me, title, ctx, goal: {type: 'mate'|'promote'|'draw', moves, onDone(ok)}, level}
 async function openPlay(o) {
-  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; }
+  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && sv.bar === false) PL.evOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
-    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '' });
+    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null });
+  $('plevon').checked = PL.evOn;
   PL.level = o.goal ? LEVELS.length - 1 : PL.lvl;
   $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal;
   $('plmode').textContent = o.goal ? 'Endgame drill' : 'Play vs Stockfish';
@@ -2677,6 +2684,8 @@ function renderPlay() {
   if (!PL.on) return;
   const b = PL.b, last = b.history({ verbose: true }).slice(-1)[0], turn = b.turn();
   $('plboard').innerHTML = boardHtml({ fen: b.fen(), hl: PL.hl.length ? PL.hl : last ? [last.from, last.to] : [], arrows: PL.arrows, sel: PL.sel, dots: PL.dots }, PL.me === 'b');
+  $('plwrap').classList.toggle('noev', !PL.evOn);
+  if (PL.evOn) { paintEval(['plev', 'plevw', 'plevt', 'plevb'], PL.barEv, PL.me === 'b'); plEval(); }
   const g = PL.goal;
   $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? 'Stockfish is thinking…' : turn === PL.me ? 'Your move' : 'Stockfish to move'}</span><span class="small">${g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` : LEVELS[PL.level].n}</span>`;
   $('plmoves').innerHTML = plMovesHtml();
@@ -2686,6 +2695,25 @@ function renderPlay() {
   $('plbtns').innerHTML = PL.over
     ? bt('again', 'Play again', true) + (n ? bt('analyze', 'Analyze this game') : '') + bt('close', 'Close')
     : bt('hint', 'Hint', false, PL.thinking || turn !== PL.me) + bt('undo', 'Take back', false, PL.thinking || !PL.mine) + bt('again', 'Restart') + bt('resign', g ? 'Give up' : 'Resign');
+}
+// The eval bar's own search of the current position, on the last engine so it doesn't hold up
+// Stockfish's reply (with one engine it simply queues behind it). Stale answers are dropped.
+async function plEval() {
+  const b = PL.b, fen = b.fen();
+  if (!PL.on || !PL.evOn || PL.barFen === fen) return;
+  PL.barFen = fen;
+  let ev = null;
+  if (b.isCheckmate()) ev = { mate: 0, winner: b.turn() === 'w' ? 'b' : 'w' };
+  else if (b.isDraw()) ev = { draw: true };
+  else {
+    try {
+      const engs = await getEngines(() => {}), r = await engs[engs.length - 1].evalPos(fen, [], b.turn(), plDepth(16));
+      if (r) ev = r.best.ev;
+    } catch {}
+  }
+  if (!PL.on || PL.barFen !== fen || PL.b.fen() !== fen || !ev) return;
+  PL.barEv = ev;
+  paintEval(['plev', 'plevw', 'plevt', 'plevb'], ev, PL.me === 'b');
 }
 function plEnd(text, ok) {
   PL.over = { text, ok }; PL.thinking = false;
@@ -2789,7 +2817,9 @@ $('plbtns').addEventListener('click', async e => {
     await showTab('review'); analyze(); window.scrollTo(0, 0);
   }
 });
-$('pllevel').addEventListener('change', e => { PL.level = PL.lvl = +e.target.value; Store.put('meta', 'play', { level: PL.lvl }).catch(() => {}); renderPlay(); });
+const plSave = () => Store.put('meta', 'play', { level: PL.lvl, bar: PL.evOn }).catch(() => {});
+$('pllevel').addEventListener('change', e => { PL.level = PL.lvl = +e.target.value; plSave(); renderPlay(); });
+$('plevon').addEventListener('change', e => { PL.evOn = e.target.checked; PL.barFen = null; plSave(); renderPlay(); });
 $('plexit').addEventListener('click', closePlay);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && PL.on) closePlay(); });
 $('playhere').addEventListener('click', () => {
