@@ -82,6 +82,28 @@ async def run(url):
         check(await pg.locator("#stspec .spec").count() == 5 and await pg.locator("#stnums tr").count() >= 10 and "Not enough" not in sth,
               "style tab: archetype, 5 spectra and the numbers (" + sth.split("\n")[1][:40] + ")")
         if os.environ.get("SHOTS"): await pg.screenshot(path=os.path.join(os.environ["SHOTS"], "style.png"), full_page=True)
+        # move tree: follow your most played move, then the reply, and jump by typing moves
+        await pg.click('[data-rt="openings"]'); await pg.wait_for_timeout(150)
+        n0 = await pg.locator("#oxmoves tr[data-oxm]").count()
+        top = await pg.locator("#oxmoves tr[data-oxm] .lm").first.inner_text() if n0 else ""
+        check(n0 > 0 and await pg.locator("#oxboard .sq").count() == 64 and "Reached in" in await pg.inner_text("#oxsum"), f"move tree: start position lists your first moves ({n0}, top {top})")
+        await pg.locator("#oxmoves tr[data-oxm] .lm").first.click(); await pg.wait_for_timeout(150)
+        check(await pg.locator("#oxpath .lm").count() == 2 and "your opponents played" in (await pg.inner_text("#oxmoves")).lower(), "move tree: after your move it shows the opponents' replies")
+        if await pg.locator("#oxmoves tr[data-oxm]").count():
+            await pg.locator("#oxmoves tr[data-oxm] .lm").first.click(); await pg.wait_for_timeout(150)
+            check(re.search("you played|no moves", (await pg.inner_text("#oxmoves")).lower()) is not None, "move tree: after their reply it shows what you played next")
+        if os.environ.get("SHOTS"): await pg.locator("#oxcard").screenshot(path=os.path.join(os.environ["SHOTS"], "tree.png"))
+        await pg.click('[data-ox="back"]'); await pg.wait_for_timeout(100)
+        check(await pg.locator("#oxpath .lm").count() == 2, "move tree: Back steps back")
+        await pg.fill("#oxin", "1.e4 e5 2.Nf3"); await pg.press("#oxin", "Enter"); await pg.wait_for_timeout(150)
+        check(await pg.locator("#oxpath .lm").count() == 4, "move tree: jump by typing moves")
+        await pg.click('[data-oxc="b"]'); await pg.wait_for_timeout(100)
+        check(await pg.locator("#oxpath .lm").count() == 1 and await pg.locator("#oxboard .sq").first.get_attribute("data-sq") == "h1", "move tree: As Black resets and flips the board")
+        gb = pg.locator("#oxgames button").first
+        if await gb.count():
+            await gb.click(); await pg.wait_for_timeout(400)
+            check(await pg.locator("#tab-review").is_visible(), "move tree: a game opens in the review")
+            await pg.click("#t-report")
         await pg.click('[data-rt="overview"]'); await pg.wait_for_timeout(150)
         await pg.click('[data-rt="highlights"]'); await pg.wait_for_timeout(150)
         hh = await pg.inner_text("#hlh"); ncards = await pg.locator("#hlgrid .hlcard").count()

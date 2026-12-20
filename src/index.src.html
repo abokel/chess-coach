@@ -269,6 +269,18 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .stt td{padding:6px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
 .stt td:first-child,.stt th:first-child{text-align:left}
 .stt td.more{font-weight:700}
+.oxgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:820px){.oxgrid{grid-template-columns:minmax(0,1fr)}}
+.oxnav{gap:8px;margin-top:10px;flex-wrap:wrap}
+.oxjump{display:flex;gap:6px;flex:1;min-width:12em}
+.oxjump input{flex:1;min-width:0;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:15px;color:var(--ink)}
+.oxpath{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:center;margin-bottom:8px;font-size:15px}
+.oxpath .lm.on{background:var(--acc);color:#fff}
+.oxh{margin:12px 0 4px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:12px}
+.oxt tr[data-oxm]{cursor:pointer}.oxt tr[data-oxm]:hover td{background:var(--panel2)}
+.oxt td:nth-child(3){min-width:8em}.oxt td:nth-child(3) .small{display:block;text-align:right}
+.oxt .lm{font-weight:700}
+.seg.oxs{height:8px;margin:2px 0}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
 .tk{margin:0;padding-left:20px;display:grid;gap:8px}
@@ -553,6 +565,15 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
     <div class="rpanel" id="rp-openings" hidden>
       <div class="shero" id="oh"></div>
+      <div class="card" id="oxcard"><div class="phead"><h2>Your move tree</h2><span class="hlf" id="oxside"></span></div>
+        <p class="small" style="margin:-4px 0 12px">Every position from your games. Click a move in the list or play one on the board to see what you, or your opponents, played next.</p>
+        <div class="oxgrid">
+          <div><div class="board tboard" id="oxboard"></div>
+            <div class="row oxnav"><button class="btn" data-ox="start">Start</button><button class="btn" data-ox="back">Back</button>
+              <form id="oxjump" class="oxjump"><input type="text" id="oxin" placeholder="Jump to: 1.Nf3 Nf6 2.c4" aria-label="Jump to a move sequence"><button class="btn">Go</button></form></div></div>
+          <div><div class="oxpath" id="oxpath"></div><div id="oxsum"></div><div id="oxmoves"></div><div id="oxgames"></div></div>
+        </div>
+      </div>
       <div class="grid2" id="ofirst"></div>
       <div class="card"><div class="phead"><h2>Where you stand after move 12</h2><span class="small">engine eval in pawns, from your side</span></div><div class="tiles t3" id="o12"></div></div>
       <div class="card"><div class="phead"><h2>Coming out of the opening</h2><span class="small">lines played twice or more · click one to see its games</span></div><div id="olines"></div></div>
@@ -1996,7 +2017,122 @@ function renderOpenings(s) {
     const v = Math.max(-3, Math.min(3, l.ev12)), w = Math.abs(v) / 3 * 50, t = evTone(l.ev12);
     return `<button class="dv" data-oq="${esc(l.name)}"><span class="nm">${esc(l.name)}<small>${l.color === 'w' ? 'White' : 'Black'} · ${l.n} games · ${l.win}-${l.draw}-${l.loss} · ${pct(l.acc)}% accuracy</small></span><span class="dvt"><i style="${v >= 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${TONE_C[t]}" title="${fmtP(l.ev12)} after move 12 (${l.ev12n} games)"></i></span><b class="s-${t}-t">${fmtP(l.ev12)}</b></button>`;
   }).join('') + '<p class="note">The bar runs from −3 to +3 pawns; the middle line is equal.</p>' : '<p class="empty">No opening played twice yet with games past move 12.</p>';
+  renderExplorer();
 }
+
+// ---- move tree: every position from the report's games (first 30 moves), with what was played next.
+// Keyed by position (FEN without move counters) per colour, so move-order transpositions merge.
+const OX = { color: 'w', path: [], sel: null, dots: [], sig: '', idx: null };
+const OX_PLIES = 60;
+const oxKey = fen => fen.split(' ').slice(0, 4).join(' ');
+function oxIndex() {
+  const list = [...R.games.values()].filter(G => G.sum && G.game && G.game.startFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w'));
+  const sig = list.length + '|' + R.user;
+  if (OX.idx && OX.sig === sig) return OX.idx;
+  const idx = new Map();
+  for (const G of list) {
+    const sm = G.sum, g = G.game, me = sm.color, sc = sm.result === 'win' ? 1 : sm.result === 'draw' ? 0.5 : sm.result === 'loss' ? 0 : null;
+    const mine = new Map(sm.moves.map(m => [m.i, m]));
+    const N = Math.min(g.moves.length, OX_PLIES);
+    for (let i = 0; i <= N; i++) {
+      const k = me + '|' + oxKey(g.fens[i]);
+      const node = idx.get(k) || { n: 0, sc: 0, scn: 0, games: [], moves: new Map(), best: null };
+      if (!idx.has(k)) idx.set(k, node);
+      node.n++; if (sc != null) { node.sc += sc; node.scn++; }
+      node.games.push({ id: sm.id, i, ts: sm.ts || 0 });
+      const P = G.pos[i];
+      if (P && P.best && (!node.best || (P.depth || 0) > node.best.depth)) node.best = { uci: P.best.uci, ev: P.best.ev, depth: P.depth || 0 };
+      if (i === N || i === g.moves.length) continue;
+      const mv = g.moves[i], u = g.uci[i];
+      const e = node.moves.get(u) || { uci: u, san: mv.san, n: 0, w: 0, d: 0, l: 0, ev: 0, evn: 0, last: 0, err: 0 };
+      if (!node.moves.has(u)) node.moves.set(u, e);
+      e.n++; if (sm.result) e[sm.result[0]]++;
+      const A = G.pos[i + 1];
+      if (A && A.ev) { e.ev += Profile.pawns(A.ev, me); e.evn++; }
+      e.last = Math.max(e.last, sm.ts || 0);
+      const m = mine.get(i); if (m && /mistake|blunder|miss/.test(m.cls)) e.err++;
+    }
+  }
+  OX.sig = sig; OX.idx = idx;
+  return idx;
+}
+function oxBoard() { const b = new Chess(); for (const u of OX.path) b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); return b; }
+function oxGo(path) { OX.path = path; OX.sel = null; OX.dots = []; renderExplorer(); }
+function renderExplorer() {
+  if (!$('oxcard') || !R.games.size) return;
+  const idx = oxIndex(), b = oxBoard(), fen = b.fen(), node = idx.get(OX.color + '|' + oxKey(fen));
+  const myTurn = b.turn() === OX.color, flip = OX.color === 'b';
+  const moves = node ? [...node.moves.values()].sort((a, c) => c.n - a.n) : [];
+  const tot = moves.reduce((t, m) => t + m.n, 0);
+  const hist = b.history({ verbose: true }), last = hist[hist.length - 1];
+  $('oxboard').innerHTML = boardHtml({ fen, hl: last ? [last.from, last.to] : [], sel: OX.sel, dots: OX.dots,
+    arrows: moves.slice(0, 4).map((m, k) => ({ uci: m.uci, color: myTurn ? ARROW_C[k] : ['rgba(90,88,84,.85)', 'rgba(90,88,84,.65)', 'rgba(90,88,84,.5)', 'rgba(90,88,84,.4)'][k], w: 0.6 + (m.n / Math.max(1, tot)) * 2 })) }, flip);
+  $('oxside').innerHTML = [['w', 'As White'], ['b', 'As Black']].map(([c, t]) => `<button class="chip" data-oxc="${c}" aria-pressed="${OX.color === c}">${t}</button>`).join('');
+  // the moves so far, each one a step back
+  $('oxpath').innerHTML = `<button class="lm" data-oxp="0">Start</button> ` + hist.map((m, k) => `${k % 2 ? '' : `<span class="small">${k / 2 + 1}.</span>`}<button class="lm${k === hist.length - 1 ? ' on' : ''}" data-oxp="${k + 1}">${esc(m.san)}</button>`).join(' ');
+  if (!node) {
+    $('oxsum').innerHTML = `<p>None of your games as ${OX.color === 'w' ? 'White' : 'Black'} reached this position.</p>`;
+    $('oxmoves').innerHTML = ''; $('oxgames').innerHTML = ''; return;
+  }
+  const best = node.best, bestSan = best ? (() => { try { return new Chess(fen).move({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), promotion: best.uci[4] || 'q' }).san; } catch { return null; } })() : null;
+  const top = moves[0];
+  let sum = `<p>Reached in ${hl(node.n + ' game' + (node.n === 1 ? '' : 's'))}, your score ${hl(pctS(node.scn ? node.sc / node.scn : null))}.`;
+  if (bestSan) sum += ` Stockfish's move here: <b>${esc(bestSan)}</b> (${fmtP(Profile.pawns(best.ev, OX.color))}).`;
+  sum += '</p>';
+  if (myTurn && top && best && top.uci !== best.uci && top.n >= 2) {
+    const bm = node.moves.get(best.uci);
+    sum += `<p class="small">You usually play ${esc(top.san)} here; ${esc(bestSan)} ${bm ? `you chose ${bm.n} time${bm.n === 1 ? '' : 's'}` : 'you have never played'}.</p>`;
+  }
+  $('oxsum').innerHTML = sum;
+  $('oxmoves').innerHTML = moves.length ? `<div class="small oxh">${myTurn ? 'You played' : 'Your opponents played'}</div><table class="stt oxt"><tr><th>Move</th><th>Games</th><th>Result for you</th><th>Eval after</th><th>Last</th></tr>`
+    + moves.map(m => {
+      const ev = m.evn ? m.ev / m.evn : null, r = m.w + m.d + m.l;
+      return `<tr data-oxm="${m.uci}" tabindex="0"><td><button class="lm" data-oxm="${m.uci}">${esc(m.san)}</button>${m.uci === best?.uci ? ' <span class="small" title="Stockfish\u2019s move">★</span>' : ''}${myTurn && m.err ? ` <span class="small s-bad-t" title="times this was a mistake or blunder">${m.err}×?</span>` : ''}</td>`
+        + `<td>${m.n} <span class="small">${Math.round(m.n / tot * 100)}%</span></td>`
+        + `<td>${r ? seg([[m.w, WDL_C.win, `won ${m.w}`], [m.d, WDL_C.draw, `drew ${m.d}`], [m.l, WDL_C.loss, `lost ${m.l}`]], 'oxs') + `<span class="small">${m.w}-${m.d}-${m.l}</span>` : '–'}</td>`
+        + `<td class="s-${evTone(ev)}-t">${ev == null ? '–' : fmtP(ev)}</td><td class="small">${m.last ? new Date(m.last).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '–'}</td></tr>`;
+    }).join('') + '</table>' : '<p class="small">No moves played from here (the games ended or went past move 30).</p>';
+  const gs = node.games.slice().sort((a, c) => c.ts - a.ts).slice(0, 8);
+  $('oxgames').innerHTML = `<div class="small oxh">Games that reached this position${node.n > 8 ? ' (newest 8)' : ''}</div><div class="wl">` + gs.map(x => {
+    const sm = R.games.get(x.id).sum, nx = R.games.get(x.id).game.moves[x.i];
+    return `<button data-gp="${esc(x.id)}" data-p="${x.i}"><span class="res-${sm.result || 'draw'}">${sm.result || '–'}</span><span>vs ${esc(sm.opp || '?')} <span class="small">${esc(sm.date || '')}${nx ? ' · next ' + esc(nx.san) : ''}</span></span></button>`;
+  }).join('') + '</div>';
+}
+$('oxcard').addEventListener('click', e => {
+  const t = e.target.closest('[data-oxc],[data-oxp],[data-oxm],[data-ox]');
+  if (!t) return;
+  if (t.dataset.oxc) { OX.color = t.dataset.oxc; return oxGo([]); }
+  if (t.dataset.oxp != null) return oxGo(OX.path.slice(0, +t.dataset.oxp));
+  if (t.dataset.oxm) return oxGo([...OX.path, t.dataset.oxm]);
+  if (t.dataset.ox === 'back') return oxGo(OX.path.slice(0, -1));
+  if (t.dataset.ox === 'start') return oxGo([]);
+});
+$('oxcard').addEventListener('keydown', e => { const t = e.target.closest('tr[data-oxm]'); if (t && e.key === 'Enter') oxGo([...OX.path, t.dataset.oxm]); });
+$('oxboard').addEventListener('click', e => {
+  const el = e.target.closest('[data-sq]'); if (!el) return;
+  const sq = el.dataset.sq, b = oxBoard();
+  if (OX.sel && OX.dots.includes(sq)) {
+    const m = b.move({ from: OX.sel, to: sq, promotion: 'q' });
+    return oxGo([...OX.path, m.from + m.to + (m.promotion || '')]);
+  }
+  const pc = b.get(sq);
+  if (pc && pc.color === b.turn() && sq !== OX.sel) { OX.sel = sq; OX.dots = b.moves({ square: sq, verbose: true }).map(m => m.to); }
+  else { OX.sel = null; OX.dots = []; }
+  renderExplorer();
+});
+$('oxjump').addEventListener('submit', e => {
+  e.preventDefault();
+  const b = new Chess(), path = [];
+  for (const tok of $('oxin').value.replace(/\d+\.(\.\.)?/g, ' ').split(/\s+/).filter(Boolean)) {
+    try { const m = b.move(tok); path.push(m.from + m.to + (m.promotion || '')); } catch { $('oxin').setCustomValidity(`"${tok}" is not a legal move here`); $('oxin').reportValidity(); return; }
+  }
+  $('oxin').setCustomValidity(''); oxGo(path);
+});
+$('oxin').addEventListener('input', () => $('oxin').setCustomValidity(''));
+document.addEventListener('keydown', e => {
+  if (R.tab !== 'openings' || $('tab-report').hidden || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+  if (e.key === 'ArrowLeft' && OX.path.length) { e.preventDefault(); oxGo(OX.path.slice(0, -1)); }
+});
 
 // ---- tactics
 function renderTactics(s) {
@@ -3374,7 +3510,7 @@ $('plboard').early = {
   grab: sq => PL.on && !PL.over && (PL.b.get(sq) || {}).color === PL.me,
   ready: () => PL.on && !PL.over && !PL.thinking && PL.b.turn() === PL.me,
 };
-for (const id of ['tboard', 'lboard', 'plboard']) enableDrag($(id));
+for (const id of ['tboard', 'lboard', 'plboard', 'oxboard']) enableDrag($(id));
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
