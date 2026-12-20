@@ -128,11 +128,193 @@ const Profile = (() => {
       vs: std && color === 'b' ? game.moves[0].san : null,
       onTime: /time|timeout/i.test(term) && !/insufficient/i.test(term) ? result : null,
       tt: clk && base ? moves.some(m => m.low) : null,
+      sty: styleOf(game, positions, res, color, clk, base, inc),
     };
   }
 
   const ERR = c => c === 'mistake' || c === 'blunder' || c === 'miss';
   const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+
+  // ---- playstyle: what each side does, move by move, so the user can be compared with their own opponents
+  const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  function board64(fen) {
+    const B = new Array(64).fill('');
+    const rows = fen.split(' ')[0].split('/');
+    for (let r = 0; r < 8; r++) {
+      let f = 0;
+      for (const ch of rows[r]) { if (ch >= '1' && ch <= '8') f += +ch; else { B[(7 - r) * 8 + f] = ch; f++; } }
+    }
+    return B;
+  }
+  const sqi = s => (s.charCodeAt(0) - 97) + 8 * (+s[1] - 1);
+  function material(B) { let m = 0; for (const ch of B) if (ch) m += (ch === ch.toUpperCase() ? 1 : -1) * VAL[ch.toLowerCase()]; return m; }
+  // squares the piece on sq attacks
+  function attacksFrom(B, sq) {
+    const ch = B[sq], p = ch.toLowerCase(), white = ch === ch.toUpperCase(), f0 = sq % 8, r0 = sq >> 3, out = [];
+    const add = (df, dr) => { const f = f0 + df, r = r0 + dr; if (f >= 0 && f < 8 && r >= 0 && r < 8) out.push(r * 8 + f); };
+    const slide = dirs => { for (const [df, dr] of dirs) { let f = f0 + df, r = r0 + dr; while (f >= 0 && f < 8 && r >= 0 && r < 8) { out.push(r * 8 + f); if (B[r * 8 + f]) break; f += df; r += dr; } } };
+    const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]], ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    if (p === 'p') { add(-1, white ? 1 : -1); add(1, white ? 1 : -1); }
+    else if (p === 'n') for (const [a, b] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) add(a, b);
+    else if (p === 'k') for (const [a, b] of [...DIAG, ...ORTH]) add(a, b);
+    else slide(p === 'b' ? DIAG : p === 'r' ? ORTH : [...DIAG, ...ORTH]);
+    return out;
+  }
+  const SKEYS = ['n', 'chk', 'cap', 'adv', 'ret', 'kz', 'storm', 'tr', 'qtr', 'sac', 'eq', 'sharp', 'sharpN', 't', 'tn'];
+  function styleOf(game, positions, res, color, clk, base, inc) {
+    const side = { u: {}, o: {} };
+    for (const k of SKEYS) { side.u[k] = 0; side.o[k] = 0; }
+    const castle = { u: null, o: null }, ahead = [0, 0], level = [0, 0];
+    const N = game.moves.length, mats = [];
+    const matAt = k => (mats[k] ?? (mats[k] = game.fens[k] ? material(board64(game.fens[k])) : null));
+    for (let i = 0; i < N; i++) {
+      const mv = game.moves[i], r = res[i], c = mv.color, S = side[c === color ? 'u' : 'o'], sg = c === 'w' ? 1 : -1;
+      if (!r) continue;
+      const P = positions[i];
+      if (clk && base && r.cls !== 'book') { const before = i >= 2 ? clk[i - 2] : base; S.t += Math.max(0, before - clk[i] + inc); S.tn++; }
+      if (/[kq]/.test(mv.flags)) castle[c === color ? 'u' : 'o'] = { move: (i >> 1) + 1, side: mv.flags.includes('k') ? 'k' : 'q' };
+      if (mv.piece === 'q' && i < 20) S.eq++;
+      // an exchange you start: a capture (not itself a recapture) taken back at once by a piece of similar value
+      const nx = game.moves[i + 1], pv = game.moves[i - 1];
+      const startsTrade = mv.captured && nx && nx.captured && nx.to === mv.to && !(pv && pv.captured && pv.to === mv.to)
+        && Math.abs(VAL[mv.captured] - VAL[mv.promotion || mv.piece]) <= 1;
+      const v0 = P && P.ev ? pawns(P.ev, c) : null;
+      // do you trade more when you are ahead (2+ pawns) than in level positions?
+      if (c === color && v0 != null) { const b = v0 >= 2 ? ahead : Math.abs(v0) < 1 ? level : null; if (b) { b[1]++; if (startsTrade) b[0]++; } }
+      // the rest only counts in roughly level positions (within 1.5 pawns): a side that is winning
+      // gives more checks and pushes forward whatever its style, and a lost side has to defend
+      if (v0 == null || Math.abs(v0) > 1.5) continue;
+      S.n++;
+      if (/[+#]/.test(mv.san)) S.chk++;
+      const fr = +mv.from[1], tr = +mv.to[1], fwd = c === 'w' ? tr - fr : fr - tr;
+      if (mv.captured) S.cap++;
+      if (mv.piece !== 'p' && mv.piece !== 'k') {
+        if (c === 'w' ? tr >= 5 : tr <= 4) S.adv++;
+        if (fwd < 0 && !mv.captured) S.ret++;
+      }
+      const after = game.fens[i + 1];
+      if (after && mv.piece !== 'k') {
+        const B = board64(after), ek = B.indexOf(c === 'w' ? 'k' : 'K');
+        if (ek >= 0) {
+          const kf = ek % 8, kr = ek >> 3, zone = new Set();
+          for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) { const f = kf + df, rr = kr + dr; if (f >= 0 && f < 8 && rr >= 0 && rr < 8) zone.add(rr * 8 + f); }
+          if (attacksFrom(B, sqi(mv.to)).some(q => zone.has(q))) S.kz++;
+          // a pawn storm: a pawn pushed past its 3rd rank toward a king that has left the centre files
+          const home = c === 'w' ? kr >= 6 : kr <= 1;
+          if (mv.piece === 'p' && home && (kf <= 2 || kf >= 5) && Math.abs(mv.to.charCodeAt(0) - 97 - kf) <= 1 && (c === 'w' ? tr >= 4 : tr <= 5)) S.storm++;
+        }
+      }
+      if (startsTrade) { S.tr++; if (mv.captured === 'q' && nx.captured === 'q') S.qtr++; }
+      // a sacrifice: a sound move after which you stay at least a pawn down for three moves
+      if (!ERR(r.cls) && r.cls !== 'inaccuracy' && i + 4 <= N) {
+        const m0 = matAt(i);
+        if (m0 != null) {
+          const ds = [i + 2, i + 4, i + 6].filter(k => k <= N).map(k => (matAt(k) - m0) * sg);
+          if (Math.max(...ds) <= -1) S.sac++;
+        }
+      }
+      if (P && P.best && P.second) { S.sharpN++; if ((Core.epFor(P.best.ev, c) - Core.epFor(P.second.ev, c)) * 100 >= 10) S.sharp++; }
+    }
+    return { u: side.u, o: side.o, castle, ahead, level };
+  }
+
+  // Playstyle across games, measured against the opponents in the same games (players of similar strength).
+  // Each spectrum is 0..100; 50 = the same as your opponents. log ratio 0.35 (about 1.4x) -> about 76.
+  const STYLES = {
+    allout: ['All-out attacker', 'You go for the king and give material to get there. Opponents of your level face more checks, threats and sacrifices than they hand out.'],
+    attacker: ['Attacker', 'You play toward the enemy king: more checks, more pieces in the enemy half, more pawn storms than your opponents.'],
+    tactician: ['Tactician', 'You steer games into sharp positions where one wrong move loses, and your opponents have to find only-moves more often than you do.'],
+    gambler: ['Risk taker', 'You give up material for activity more often than your opponents, without being especially aggressive toward the king.'],
+    simplifier: ['Simplifier', 'You trade pieces readily and keep positions under control rather than looking for complications.'],
+    defender: ['Solid defender', 'You let the opponent come to you: fewer attacking moves, more regrouping, and you rarely take risks.'],
+    balanced: ['Balanced', 'Your play looks a lot like your opponents\u2019: you attack when it is there and defend when you must.'],
+  };
+  function style(g) {
+    const gs = g.filter(x => x.sty);
+    const U = {}, O = {};
+    for (const k of SKEYS) { U[k] = 0; O[k] = 0; }
+    gs.forEach(x => { for (const k of SKEYS) { U[k] += x.sty.u[k]; O[k] += x.sty.o[k]; } });
+    const out = { n: gs.length, moves: U.n };
+    if (gs.length < 5 || U.n < 100 || O.n < 100) return out;
+    // rates are shrunk toward the pooled rate (a prior worth 150 moves, or 6 expected events for rare ones),
+    // so a handful of events can't swing a bar
+    const shr = (a, n, A, N) => { const p = (A + 0.5) / (N + 1), w = Math.max(150, 6 / p); return (a + w * p) / (n + w); };
+    const ratioLr = (a, n, b, m) => Math.log(shr(a, n, a + b, n + m) / shr(b, m, a + b, n + m));
+    const lr = k => ratioLr(U[k], U.n, O[k], O.n);
+    const pos = x => Math.round(50 + 50 * Math.tanh(x / 0.35));
+    const meanA = a => a.reduce((t, v) => t + v, 0) / a.length;
+    const per10 = (S, k) => (S[k] / S.n) * 10;
+    const fig = k => ({ k, u: per10(U, k), o: per10(O, k) });
+    const sharpLr = ratioLr(O.sharp, O.sharpN, U.sharp, U.sharpN);
+    const timed = U.tn >= 60 && O.tn >= 60;
+    out.spectra = [
+      { k: 'aggr', left: 'Defensive', right: 'Aggressive', v: pos((lr('chk') + lr('kz') + lr('storm') + lr('adv') - lr('ret') / 2) / 4.5), figs: ['chk', 'kz', 'storm', 'adv', 'ret'].map(fig) },
+      { k: 'risk', left: 'Safe', right: 'Risky', v: pos(lr('sac')), figs: [fig('sac')] },
+      { k: 'trade', left: 'Keeps pieces', right: 'Trades', v: pos((2 * lr('tr') + lr('qtr')) / 3), figs: [fig('tr'), fig('qtr')] },
+      { k: 'sharp', left: 'Quiet', right: 'Sharp', v: pos(sharpLr), figs: [{ k: 'sharp', u: U.sharpN ? U.sharp / U.sharpN : null, o: O.sharpN ? O.sharp / O.sharpN : null, share: true }] },
+      { k: 'tempo', left: 'Fast', right: 'Deliberate', v: timed ? pos(Math.log((U.t / U.tn) / (O.t / O.tn))) : null, figs: timed ? [{ k: 't', u: U.t / U.tn, o: O.t / O.tn, secs: true }] : [] },
+    ];
+    out.table = ['chk', 'cap', 'kz', 'storm', 'adv', 'ret', 'sac', 'tr', 'qtr'].map(fig);
+    out.sharp = { u: U.sharpN ? U.sharp / U.sharpN : null, o: O.sharpN ? O.sharp / O.sharpN : null };
+    out.secs = timed ? { u: U.t / U.tn, o: O.t / O.tn } : null;
+    out.level = { u: U.n, o: O.n };
+    const V = Object.fromEntries(out.spectra.map(x => [x.k, x.v]));
+    out.type = V.aggr >= 62 && V.risk >= 60 ? 'allout' : V.aggr >= 60 ? 'attacker' : V.sharp >= 62 ? 'tactician' : V.risk >= 65 ? 'gambler'
+      : V.aggr <= 40 && V.trade >= 55 ? 'simplifier' : V.aggr <= 40 ? 'defender' : V.trade >= 63 ? 'simplifier' : 'balanced';
+    [out.name, out.desc] = STYLES[out.type];
+    // what works: split your games in two by how aggressive you were, and by how sharp the game was
+    const scoreOf = a => { const r = a.filter(x => x.result); return r.length ? r.reduce((t, x) => t + (x.result === 'win' ? 1 : x.result === 'draw' ? 0.5 : 0), 0) / r.length : null; };
+    const acc = a => { const v = a.map(x => x.acc).filter(v => v != null); return v.length ? meanA(v) : null; };
+    const split = (key, min) => {
+      const a = gs.filter(x => x.result && x.sty.u.n >= 10 && x.sty.o.n >= 10).map(x => ({ x, v: key(x) })).filter(e => e.v != null).sort((p, q) => p.v - q.v);
+      if (a.length < min) return null;
+      const lo = a.slice(0, a.length >> 1).map(e => e.x), hi = a.slice(a.length - (a.length >> 1)).map(e => e.x);
+      return { lo: { n: lo.length, score: scoreOf(lo), acc: acc(lo) }, hi: { n: hi.length, score: scoreOf(hi), acc: acc(hi) } };
+    };
+    const aggrOf = S => (S.chk + S.kz + S.storm + S.adv) / S.n;
+    out.works = {
+      aggr: split(x => aggrOf(x.sty.u) - aggrOf(x.sty.o), 8),
+      sharp: split(x => { const s = x.sty; const n = s.u.sharpN + s.o.sharpN; return n >= 20 ? (s.u.sharp + s.o.sharp) / n : null; }, 8),
+    };
+    const A = [0, 0], L = [0, 0];
+    gs.forEach(x => { A[0] += x.sty.ahead[0]; A[1] += x.sty.ahead[1]; L[0] += x.sty.level[0]; L[1] += x.sty.level[1]; });
+    out.tradeAhead = A[1] >= 40 && L[1] >= 40 ? { ahead: A[0] / A[1], level: L[0] / L[1], n: A[1] } : null;
+    // castling and king safety
+    const long = gs.filter(x => x.n >= 30);
+    const cu = long.filter(x => x.sty.castle.u), co = long.filter(x => x.sty.castle.o);
+    const opp = long.filter(x => x.sty.castle.u && x.sty.castle.o && x.sty.castle.u.side !== x.sty.castle.o.side);
+    out.castle = long.length >= 5 ? {
+      games: long.length, rate: cu.length / long.length, oppRate: co.length / long.length,
+      move: cu.length ? meanA(cu.map(x => x.sty.castle.u.move)) : null, oppMove: co.length ? meanA(co.map(x => x.sty.castle.o.move)) : null,
+      queenside: cu.length ? cu.filter(x => x.sty.castle.u.side === 'q').length / cu.length : null,
+      opposite: { n: opp.length, score: scoreOf(opp) },
+      noCastle: { n: long.length - cu.length, score: scoreOf(long.filter(x => !x.sty.castle.u)) },
+    } : null;
+    out.earlyQueen = { u: U.eq / gs.length, o: O.eq / gs.length };
+    out.advice = styleAdvice(out, V);
+    return out;
+  }
+  function styleAdvice(st, V) {
+    const tips = [], w = st.works;
+    const gap = sp => sp && sp.hi.score != null && sp.lo.score != null ? sp.hi.score - sp.lo.score : 0;
+    const ga = gap(w.aggr), gsh = gap(w.sharp);
+    const P = v => Math.round(v * 100) + '%';
+    if (ga >= 0.1) tips.push(`You score ${P(w.aggr.hi.score)} in the games where you attack more and ${P(w.aggr.lo.score)} in the quieter ones. Trust that: look for active plans and play toward the king.`);
+    else if (ga <= -0.1) tips.push(`You score ${P(w.aggr.hi.score)} in your most aggressive games and ${P(w.aggr.lo.score)} in the quieter ones. Check that an attack is backed by enough pieces before you commit.`);
+    if (gsh >= 0.1) tips.push('Sharp games suit you: you score better when there is a lot going on. Openings with early tension fit you.');
+    else if (gsh <= -0.1) tips.push('Calm games suit you better than sharp ones. Pick openings with clear plans, and simplify when the position gets wild.');
+    const ta = st.tradeAhead;
+    if (ta && ta.ahead < ta.level * 1.15) tips.push('When you are ahead you trade no more than in level positions. Trade pieces when you are up material: every exchange makes the extra material count more.');
+    const c = st.castle;
+    if (c && c.rate < 0.6) tips.push(`You castle in only ${Math.round(c.rate * 100)}% of your games. Get the king safe before starting operations.`);
+    else if (c && c.move != null && c.oppMove != null && c.move > c.oppMove + 2) tips.push(`You castle late (move ${c.move.toFixed(0)} on average, your opponents by move ${c.oppMove.toFixed(0)}). Castle earlier, so attacks don't catch your king in the centre.`);
+    if (st.earlyQueen.u >= 1.5 && st.earlyQueen.u > st.earlyQueen.o * 1.4) tips.push('You move your queen a lot in the first 10 moves. Develop knights and bishops first, so the queen isn\u2019t chased around.');
+    if (V.risk >= 65 && ga <= 0) tips.push('You give material more often than your opponents. Make sure a sacrifice leads somewhere concrete.');
+    if (V.aggr <= 35 && ga >= 0) tips.push('You rarely take the initiative. When your pieces are better placed, look for a pawn break or a target to attack.');
+    if (V.tempo != null && V.tempo >= 70) tips.push('You use more time per move than your opponents. Play routine moves faster and save time for the critical moments.');
+    else if (V.tempo != null && V.tempo <= 30) tips.push('You play faster than your opponents. Take a few seconds on captures and checks before you move.');
+    return tips.slice(0, 4);
+  }
 
   function aggregate(games) {
     const g = games.filter(Boolean);
@@ -320,6 +502,7 @@ const Profile = (() => {
       rating, opening, tactics, phaseErr, endgame, clock, habits,
       perGame: k => counts[k] / Math.max(1, g.length) };
     out.skills = skills(out);
+    out.style = style(g);
     return out;
   }
 
@@ -451,6 +634,6 @@ const Profile = (() => {
     return out;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, progress, takeaways, skills, coach, SKILL };
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, progress, takeaways, skills, coach, SKILL };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;

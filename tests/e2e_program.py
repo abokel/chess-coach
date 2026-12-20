@@ -74,9 +74,15 @@ async def run(url):
         await pg.click("#rgo")
         await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done') || document.querySelector('#rstatus .err')", timeout=1800000)
         check((await pg.inner_text("#rstatus")).startswith("Done"), "50-game report built")
-        for tab in ["highlights", "openings", "tactics", "endgames", "conversion", "clock", "habits", "games", "overview"]:
+        for tab in ["highlights", "openings", "tactics", "endgames", "conversion", "clock", "habits", "style", "games", "overview"]:
             await pg.click(f'[data-rt="{tab}"]'); await pg.wait_for_timeout(150)
             check(await pg.locator(f"#rp-{tab}").is_visible(), f"report tab '{tab}' shows")
+        await pg.click('[data-rt="style"]'); await pg.wait_for_timeout(150)
+        sth = await pg.inner_text("#sth")
+        check(await pg.locator("#stspec .spec").count() == 5 and await pg.locator("#stnums tr").count() >= 10 and "Not enough" not in sth,
+              "style tab: archetype, 5 spectra and the numbers (" + sth.split("\n")[1][:40] + ")")
+        if os.environ.get("SHOTS"): await pg.screenshot(path=os.path.join(os.environ["SHOTS"], "style.png"), full_page=True)
+        await pg.click('[data-rt="overview"]'); await pg.wait_for_timeout(150)
         await pg.click('[data-rt="highlights"]'); await pg.wait_for_timeout(150)
         hh = await pg.inner_text("#hlh"); ncards = await pg.locator("#hlgrid .hlcard").count()
         check("brilliant and" in hh and ncards > 0, "best moves tab lists brilliant and great moves (" + hh.split("\n")[1][:60] + f", {ncards} cards)")

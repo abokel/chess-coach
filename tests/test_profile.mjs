@@ -89,5 +89,24 @@ const pw = Profile.progress(many.map((x, k) => ({ ...x, ts: Date.UTC(2026, 10, 2
 check(pw && pw.unit === 'week' && pw.periods.every(p => p.n >= 5), 'progress: weekly when the games span under 90 days');
 check(Profile.progress(many.slice(0, 5)) === null, 'progress: needs at least 10 games');
 
+// playstyle: per-game counts, then you vs your opponents
+const os_ = opera.sty;
+check(os_ && os_.castle.u && os_.castle.u.side === 'q' && os_.castle.o === null, 'style: Morphy castles queenside, the opponent never castles');
+check(os_.u.n > 0 && os_.u.n < opera.moves.length && os_.o.n > 0, `style: only moves in level positions count (${os_.u.n} of Morphy's ${opera.moves.length})`);
+check(Profile.style([opera, black, white]).spectra === undefined, 'style: needs 5 games');
+const fakeSty = (u, o) => ({ ...black, sty: { u, o, castle: { u: { move: 8, side: 'k' }, o: { move: 9, side: 'k' } }, ahead: [3, 40], level: [4, 60] } });
+const base0 = { n: 40, chk: 2, cap: 8, adv: 6, ret: 3, kz: 6, storm: 1, tr: 3, qtr: 0, sac: 1, eq: 1, sharp: 3, sharpN: 40, t: 0, tn: 0 };
+const even = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty(base0, base0), id: 'e' + k })));
+check(even.spectra && even.spectra.filter(x => x.v != null).every(x => x.v === 50) && even.type === 'balanced', 'style: same as the opponents = 50 everywhere, Balanced');
+const att = { ...base0, chk: 5, kz: 11, storm: 3, adv: 10, ret: 2 };
+const sa = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty(att, base0), id: 'a' + k })));
+check(sa.spectra[0].v >= 70 && sa.type === 'attacker' && sa.name === 'Attacker', `style: more checks and king attacks = Attacker (${sa.spectra[0].v})`);
+const sd = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty(base0, att), id: 'd' + k })));
+check(sd.spectra[0].v <= 30 && sd.type === 'defender', `style: the mirror image = Solid defender (${sd.spectra[0].v})`);
+check(sa.spectra[4].v === null && sa.secs === null, 'style: no clock, no tempo bar');
+check(sa.tradeAhead === null || sa.tradeAhead.ahead < sa.tradeAhead.level * 1.15, 'style: trade-when-ahead figures');
+const one = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty({ ...base0, qtr: k === 0 ? 1 : 0 }, base0), id: 'q' + k })));
+check(Math.abs(one.spectra[2].v - 50) <= 8, `style: one queen trade barely moves the Trades bar (${one.spectra[2].v})`);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
