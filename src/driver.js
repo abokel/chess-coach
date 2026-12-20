@@ -6,7 +6,7 @@ function makeDriver(send) {
     if (waiter && waiter.test(l)) { const w = waiter; waiter = null; w.done(l); return; }
     if (cur) {
       const o = Core.parseInfo(l);
-      if (o && o.multipv <= 2) cur.lines[o.multipv] = o;
+      if (o && o.multipv <= cur.max) cur.lines[o.multipv] = o;
     }
   };
   const until = (re, after) => new Promise(done => { waiter = { test: s => re.test(s), done }; after && after(); });
@@ -24,10 +24,13 @@ function makeDriver(send) {
   // Searches on one engine are serialized, so a cancelled search can't collide with the next.
   function evalPos(...a) { const p = chain.then(() => evalRaw(...a)); chain = p.catch(() => {}); return p; }
   const idle = () => chain;
-  async function evalRaw(startFen, uciMoves, stm, depth) {
-    cur = { lines: {} };
+  // multipv: how many lines to return in r.lines (1-5); the engine goes back to 2 afterwards.
+  async function evalRaw(startFen, uciMoves, stm, depth, multipv = 2) {
+    if (multipv !== 2) send('setoption name MultiPV value ' + multipv);
+    cur = { lines: {}, max: multipv };
     send('position fen ' + startFen + (uciMoves.length ? ' moves ' + uciMoves.join(' ') : ''));
     const bm = await until(/^bestmove/, () => send('go depth ' + depth));
+    if (multipv !== 2) send('setoption name MultiPV value 2');
     const L = cur.lines; cur = null;
     const best = bm.split(' ')[1];
     if (!L[1] || best === '(none)') return null;
@@ -37,6 +40,7 @@ function makeDriver(send) {
     if (L[2] && L[2].pv[0] && L[2].pv[0] !== best) r.second = { uci: L[2].pv[0], ev: Core.toWhite(L[2].ev, stm), pv: L[2].pv };
     else r.second = null;
     r.depth = L[1].depth;
+    r.lines = Core.linesOf(L, stm, multipv);
     return r;
   }
 

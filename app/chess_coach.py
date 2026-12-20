@@ -568,10 +568,12 @@ class Engine:
             if line.startswith(token):
                 return line
 
-    def analyse(self, fen, moves, depth):
+    def analyse(self, fen, moves, depth, multipv=2):
         if self.proc.poll() is not None:
             self.start()
         try:
+            if multipv != 2:
+                self.send("setoption name MultiPV value %d" % multipv)
             self.send("position fen " + fen + (" moves " + " ".join(moves) if moves else ""))
             self.send("go depth %d" % depth)
             found = {}
@@ -582,9 +584,11 @@ class Engine:
                     raise RuntimeError("engine stopped")
                 if line.startswith("bestmove"):
                     parts = line.split()
+                    if multipv != 2:
+                        self.send("setoption name MultiPV value 2")
                     return {"bestmove": parts[1] if len(parts) > 1 else "(none)", "lines": found}
                 info = parse_info(line)
-                if info and info["multipv"] <= 2:
+                if info and info["multipv"] <= multipv:
                     found[info["multipv"]] = info
         except Exception:
             try:
@@ -615,11 +619,11 @@ class Pool:
         for e in self.engines:
             self.free.put(e)
 
-    def analyse(self, fen, moves, depth):
+    def analyse(self, fen, moves, depth, multipv=2):
         e = self.free.get()
         e.busy = True
         try:
-            return e.analyse(fen, moves, depth)
+            return e.analyse(fen, moves, depth, multipv)
         finally:
             e.busy = False
             self.free.put(e)
@@ -852,10 +856,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 req = json.loads(self._body(1 << 20) or b"{}")
                 fen, moves, depth = req.get("fen", ""), req.get("moves", []), int(req.get("depth", 16))
+                multipv = int(req.get("multipv", 2))
                 if not FEN_RE.match(fen) or not isinstance(moves, list) or len(moves) > 1200 \
-                        or not all(isinstance(m, str) and MOVE_RE.match(m) for m in moves) or not 1 <= depth <= 40:
+                        or not all(isinstance(m, str) and MOVE_RE.match(m) for m in moves) or not 1 <= depth <= 40 \
+                        or not 1 <= multipv <= 5:
                     return self._json(400, {"error": "bad position"})
-                return self._json(200, POOL.analyse(fen, moves, depth))
+                return self._json(200, POOL.analyse(fen, moves, depth, multipv))
             except Exception as e:
                 return self._json(500, {"error": str(e)})
         if path == "/api/evalbatch":

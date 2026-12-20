@@ -30,6 +30,12 @@ const Core = (() => {
   }
   const epFor = (ev, c) => (c === 'w' ? ep(ev) : 1 - ep(ev));
 
+  // Engine lines {1: {ev, pv, depth}, ...} (ev from the side to move) -> [{uci, ev (White's view), pv, depth}], best first.
+  function linesOf(L, stm, n) {
+    const out = [];
+    for (let k = 1; k <= n; k++) { const l = L[k]; if (l && l.pv && l.pv[0]) out.push({ uci: l.pv[0], ev: toWhite(l.ev, stm), pv: l.pv, depth: l.depth }); }
+    return out;
+  }
   function fmtEval(ev) {
     if (!ev) return '';
     if (ev.draw) return '½-½';
@@ -356,7 +362,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

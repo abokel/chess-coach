@@ -40,6 +40,7 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
   <button role="tab" id="t-review" aria-selected="true">Review a game</button>
   <button role="tab" id="t-report" aria-selected="false">Playing report</button>
   <button role="tab" id="t-learn" aria-selected="false">Learn</button>
+  <button role="tab" id="t-analysis" aria-selected="false">Analysis</button>
 </div></nav>
 <style>
 .updbar{background:light-dark(#fff4d6,#3d3315);border-bottom:1px solid light-dark(#ecd9a0,#5a4a1d);padding:10px 16px}
@@ -108,6 +109,7 @@ main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;grid-tem
     <button id="flip" aria-label="Flip board">⇅ Flip</button>
     <button id="showbest" aria-pressed="true">Engine arrow</button>
     <button id="playhere" title="Play on from this position against Stockfish" disabled>♞ Play from here</button>
+    <button id="anhere" title="Open this position on the analysis board" disabled>⌕ Analyze position</button>
     <button id="retry" title="Turn your mistakes in this game into practice positions" disabled>↻ Retry my mistakes</button>
   </div>
   <div class="expl" id="expl" aria-live="polite"></div>
@@ -459,6 +461,37 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .cstats div{background:var(--panel2);border-radius:10px;padding:10px 12px}
 .cstats b{display:block;font:800 26px/1.15 Archivo,sans-serif;font-variant-numeric:tabular-nums}
 .cstats span{font-size:13px;color:var(--mute)}
+#tab-analysis{max-width:1240px;margin:0 auto;padding:18px 16px 40px}
+.angrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:860px){.angrid{grid-template-columns:minmax(0,1fr)}}
+.annav{gap:6px;margin-top:10px;flex-wrap:wrap}
+.anload{margin-top:10px}
+.anctl{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.anctl select{min-height:36px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 6px}
+.anpath{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:center;margin-bottom:10px;font-size:15px;min-height:28px}
+.anpath .lm.on,.antree .lm.on{background:var(--acc);color:#fff}
+.anl{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+.anl:first-child{border-top:0}
+.evc{display:inline-block;text-align:center;font-weight:700;font-variant-numeric:tabular-nums;border-radius:5px;padding:2px 6px;font-size:14px}
+.evc.w{background:#f4f4f0;color:#1d1c1a;border:1px solid #d5d2ca}.evc.b{background:#403d39;color:#f4f4f0}
+.anl .pv{line-height:1.9}
+.anl .pv .lm{padding:1px 3px}
+.anl .pv .n{color:var(--mute);font-size:13px;margin-left:2px}
+.antree{font-size:15px}
+.antree ul{list-style:none;margin:0;padding:0 0 0 18px;border-left:1px dashed var(--line);margin-left:8px}
+.antree>ul{border-left:0;padding-left:0;margin-left:0}
+.antree li{margin:2px 0}
+.antree .nd{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:30px}
+.antree .tg{width:22px;height:22px;border:0;background:none;color:var(--mute);padding:0;font-size:12px}
+.antree .tg:disabled{visibility:hidden}
+.antree .x{border:1px solid var(--line);background:var(--panel2);border-radius:5px;min-width:24px;height:24px;font-weight:700;padding:0 5px}
+.antree .pre{color:var(--mute);font-size:13px}
+.antree .you{font-size:11px;font-weight:700;color:var(--acc2);text-transform:uppercase}
+.anedit{margin-top:10px;display:grid;gap:8px}
+.anpal{display:grid;grid-template-columns:repeat(7,minmax(0,44px));gap:4px}
+.anpal button{aspect-ratio:1;border:1px solid var(--line);background:var(--panel2);border-radius:6px;padding:2px}
+.anpal button[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:-1px}
+.anpal svg{width:100%;height:100%}
 #tab-learn{max-width:1240px;margin:0 auto;padding:18px 16px 40px}
 .lhero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,1fr);gap:20px;align-items:start}
 @media(max-width:860px){.lhero{grid-template-columns:minmax(0,1fr)}}
@@ -706,6 +739,40 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
           <div class="tfb" id="lfb" aria-live="polite"></div>
           <div class="row" id="lbtns"></div>
         </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-analysis" hidden>
+  <div class="card">
+    <div class="phead"><h2>Analysis board</h2><span class="small">Set up any position and see what Stockfish would play, and the lines after it</span></div>
+    <div class="angrid">
+      <div>
+        <div class="bwrap" id="anwrap"><div class="evbar" id="anev"><div class="w" id="anevw"></div><span class="t" id="anevt"></span><span class="b" id="anevb"></span></div><div class="board tboard" id="anboard"></div></div>
+        <div class="row annav">
+          <button class="btn" data-an="start" title="The position you set up">⏮</button><button class="btn" data-an="back" title="Back (Left arrow)">◀</button><button class="btn" data-an="fwd" title="Forward (Right arrow)">▶</button>
+          <button class="btn" data-an="flip">⇅ Flip</button><button class="btn" data-an="edit" aria-pressed="false">✎ Set up position</button><button class="btn" data-an="play" title="Play this position against Stockfish">♞ Play</button>
+        </div>
+        <div id="anedit" class="anedit" hidden>
+          <div class="anpal" id="anpal"></div>
+          <div class="row"><button class="chip" data-ant="w" aria-pressed="true">White to move</button><button class="chip" data-ant="b" aria-pressed="false">Black to move</button></div>
+          <div class="row"><button class="btn" data-an="estart">Starting position</button><button class="btn" data-an="eclear">Empty board</button><button class="btn go" data-an="edone">Done</button></div>
+          <p class="small" id="anedmsg">Pick a piece, then click squares to place it. Click a square again with the same piece to clear it.</p>
+        </div>
+        <form id="anload" class="oxjump anload"><input type="text" id="anin" placeholder="Paste a FEN, or moves like 1.e4 e5 2.Nf3" aria-label="Load a position"><button class="btn">Load</button></form>
+      </div>
+      <div>
+        <div class="anctl">
+          <label class="small">Lines <select id="anmpv"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+          <label class="small">Depth <select id="andepth"><option value="12">12 (fast)</option><option value="16">16</option><option value="20" selected>20</option><option value="24">24 (slow)</option></select></label>
+          <span class="small" id="anstat" aria-live="polite"></span>
+        </div>
+        <div class="anpath" id="anpath"></div>
+        <div id="anlines"></div>
+        <div class="phead" style="margin-top:16px"><h2>Tree</h2><button class="btn" id="anbuild" title="Stockfish's best moves here, and its best replies to each">Grow tree from here</button></div>
+        <p class="small" style="margin:-4px 0 8px">Each branch is a move with Stockfish's eval after it (White's view) and how the line goes on. Click a move to go there; + asks Stockfish for the best replies.</p>
+        <div class="antree" id="antree"></div>
       </div>
     </div>
   </div>
@@ -1119,7 +1186,7 @@ function renderMoves() {
 }
 function render() {
   renderBoard(); renderEval(); renderPlayers();
-  $('playhere').disabled = !S.game; $('retry').disabled = !S.game || S.busy || !S.res.length;
+  $('playhere').disabled = !S.game; $('anhere').disabled = !S.game; $('retry').disabled = !S.game || S.busy || !S.res.length;
   if (S.game) { renderSummary(); renderGraph(); renderExpl(); renderMoves(); }
 }
 function go(p) {
@@ -1267,21 +1334,22 @@ $('updfile').addEventListener('change', e => {
 });
 appReady.then(a => { if (a) checkUpdate(); });
 // The program's engine answer ({bestmove, lines}) -> the page's position object.
-function fromApi(d, stm) {
+function fromApi(d, stm, multipv = 2) {
   const L = (d && d.lines) || {};
   if (!L[1] || !d.bestmove || d.bestmove === '(none)') return null;
   const best = d.bestmove;
   const out = { best: { uci: best, ev: Core.toWhite(L[1].ev, stm), pv: L[1].pv }, depth: L[1].depth };
   out.ev = out.best.ev;
   out.second = L[2] && L[2].pv[0] && L[2].pv[0] !== best ? { uci: L[2].pv[0], ev: Core.toWhite(L[2].ev, stm), pv: L[2].pv } : null;
+  out.lines = Core.linesOf(L, stm, multipv);
   return out;
 }
 function makeHttpDriver() {
   let chain = Promise.resolve();
-  async function raw(startFen, moves, stm, depth) {
-    const r = await fetch('/api/eval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fen: startFen, moves, depth }) });
+  async function raw(startFen, moves, stm, depth, multipv = 2) {
+    const r = await fetch('/api/eval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fen: startFen, moves, depth, multipv }) });
     if (!r.ok) throw new Error('engine ' + r.status);
-    return fromApi(await r.json(), stm);
+    return fromApi(await r.json(), stm, multipv);
   }
   function evalPos(...a) { const p = chain.then(() => raw(...a)); chain = p.catch(() => {}); return p; }
   return { evalPos, idle: () => chain, stop: () => { fetch('/api/stop', { method: 'POST' }).catch(() => {}); }, init: async () => {} };
@@ -3368,15 +3436,18 @@ $('lhome').addEventListener('click', async e => {
 });
 
 async function showTab(t) {
-  for (const k of ['review', 'report', 'learn']) { $('t-' + k).setAttribute('aria-selected', t === k); $('tab-' + k).hidden = t !== k; }
+  for (const k of ['review', 'report', 'learn', 'analysis']) { $('t-' + k).setAttribute('aria-selected', t === k); $('tab-' + k).hidden = t !== k; }
   if (t === 'review') renderGraph(); else if (t === 'report') drawTrend();
+  else if (t === 'analysis') { if (!AN.root) anSet(START_FEN); }
   else { await loadCourse(); if (!LEARN.S) renderLearn(); }
   try { history.replaceState(null, '', '#' + t); } catch {}
 }
 $('t-review').addEventListener('click', () => showTab('review'));
 $('t-report').addEventListener('click', () => showTab('report'));
 $('t-learn').addEventListener('click', () => showTab('learn'));
+$('t-analysis').addEventListener('click', () => showTab('analysis'));
 if (location.hash === '#report') showTab('report');
+else if (location.hash === '#analysis') setTimeout(() => showTab('analysis')); // after the analysis code below has run
 else if (location.hash === '#learn' || location.hash === '#openings') showTab('learn');
 else loadCourse().then(learnBadge).catch(() => {});
 $('tab-report').addEventListener('click', async e => {
@@ -3433,6 +3504,256 @@ $('rstop').addEventListener('click', async () => { await cancel(); rstatus('Stop
 const ro = new ResizeObserver(() => renderGraph()); ro.observe($('graph'));
 render();
 
+// ---------- analysis board: any position, Stockfish's top lines, and a tree of moves ----------
+// A tree of positions: the root is the position set up; children are moves (yours, from the engine's
+// lines, or from "+" / "Grow tree"). Each node: {fen, uci, san, parent, kids[], ev (White's view, after the
+// move), pv (engine continuation from the parent's search), lines (this position's own search), you, open}.
+const AN = { root: null, cur: null, flip: false, sel: null, dots: [], edit: null, running: false, busy: new Set(), slot: 0 };
+const anNode = (fen, parent = null, uci = null, san = null) => ({ fen, parent, uci, san, kids: [], ev: null, pv: null, lines: null, ldepth: 0, you: false, open: true, last: null });
+function anSet(fen) { AN.root = AN.cur = anNode(fen); AN.sel = null; AN.dots = []; anGo(AN.root); }
+function anChild(node, uci, from) {
+  let k = node.kids.find(x => x.uci === uci);
+  if (k) return k;
+  const b = new Chess(node.fen);
+  let m; try { m = b.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch { return null; }
+  k = anNode(b.fen(), node, m.from + m.to + (m.promotion || ''), m.san);
+  k.you = from === 'you';
+  node.kids.push(k);
+  return k;
+}
+const anPath = n => { const p = []; for (; n; n = n.parent) p.unshift(n); return p; };
+// move number prefix for a move made from this fen ("12." or "12...")
+const anNum = (fen, first) => { const f = fen.split(' '); return f[1] === 'w' ? f[5] + '.' : first ? f[5] + '...' : ''; };
+function anGo(node) {
+  AN.cur = node; AN.sel = null; AN.dots = [];
+  for (let n = node; n.parent; n = n.parent) { n.parent.last = n; n.parent.open = true; }
+  renderAnalysis(); anRun();
+}
+// what an eval means for the chip's colour: who it favours
+const anChip = ev => { if (!ev) return '<span class="evc">…</span>'; const wp = Core.winPct(ev); return `<span class="evc ${wp >= 50 ? 'w' : 'b'}">${esc(Core.fmtEval(ev))}</span>`; };
+function anSan(fen, pv, max = 14) {
+  const b = new Chess(fen), out = [];
+  for (const u of pv.slice(0, max)) {
+    const before = b.fen();
+    try { const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); out.push({ san: m.san, uci: u, fen: before }); } catch { break; }
+  }
+  return out;
+}
+async function anSearch(fen, depth, mpv, main) {
+  const engs = await getEngines(t => { $('anstat').innerHTML = t; });
+  // the main lines use the first engine; tree searches spread over the others
+  const e = main || engs.length === 1 ? engs[0] : engs[1 + (AN.slot++ % (engs.length - 1))];
+  return e.evalPos(fen, [], fen.split(' ')[1], depth, mpv);
+}
+const anOver = fen => { const b = new Chess(fen); return b.isCheckmate() ? { mate: 0, winner: b.turn() === 'w' ? 'b' : 'w' } : b.isDraw() || b.isStalemate() ? { draw: true } : null; };
+// Analyse the current position: a quick pass first, then the chosen depth. A newer position wins.
+async function anRun() {
+  if (AN.running) return;
+  AN.running = true;
+  try {
+    for (;;) {
+      const node = AN.cur, depth = +$('andepth').value, mpv = +$('anmpv').value;
+      const over = anOver(node.fen);
+      if (over) { node.ev = over; node.lines = []; node.ldepth = 99; renderAnalysis(); break; }
+      if (node.ldepth >= depth && node.lines && node.lines.length >= Math.min(mpv, new Chess(node.fen).moves().length)) break;
+      let done = false;
+      for (const d of node.ldepth < 10 && depth > 10 ? [10, depth] : [depth]) {
+        $('anstat').textContent = `Thinking… depth ${d}`;
+        let r = null;
+        try { r = await anSearch(node.fen, d, mpv, true); } catch { $('anstat').innerHTML = '<span class="err">The engine is not available.</span>'; AN.running = false; return; }
+        if (r && r.lines && r.lines.length) anTake(node, r.lines, d);
+        if (AN.cur !== node) break;
+        renderAnalysis();
+        done = d === depth;
+      }
+      if (done && AN.cur === node) break;
+    }
+  } finally { AN.running = false; }
+  if (AN.cur && AN.cur.ldepth >= +$('andepth').value) $('anstat').textContent = `Depth ${AN.cur.ldepth === 99 ? '–' : AN.cur.ldepth}`;
+}
+// store a search of `node`: its lines, its eval, and each line's first move as a child with its continuation
+function anTake(node, lines, depth) {
+  node.lines = lines; node.ldepth = depth; node.ev = lines[0].ev;
+  for (const l of lines) {
+    const k = anChild(node, l.uci, 'engine'); if (!k) continue;
+    k.ev = l.ev; k.pv = l.pv.slice(1); k.edepth = depth;
+  }
+}
+async function anExpand(node, depth, mpv) {
+  if (AN.busy.has(node) || anOver(node.fen)) return;
+  AN.busy.add(node); renderTree();
+  try { const r = await anSearch(node.fen, depth, mpv, false); if (r && r.lines && r.lines.length && node.ldepth < depth) anTake(node, r.lines, depth); node.open = true; }
+  catch {} finally { AN.busy.delete(node); renderAnalysis(); }
+}
+function renderAnalysis() {
+  if (!AN.cur) return;
+  const node = AN.cur, b = new Chess(node.fen);
+  $('anboard').innerHTML = boardHtml({ fen: node.fen, hl: node.uci ? [node.uci.slice(0, 2), node.uci.slice(2, 4)] : [], sel: AN.sel, dots: AN.dots,
+    arrows: (node.lines || []).slice(0, 3).map((l, k) => ({ uci: l.uci, color: ARROW_C[k], w: k ? 0.8 : 1.2 })) }, AN.flip);
+  $('anev').classList.toggle('fl', AN.flip);
+  paintEval(['anev', 'anevw', 'anevt', 'anevb'], node.ev, AN.flip);
+  // the moves from the set-up position to here
+  const path = anPath(node);
+  $('anpath').innerHTML = `<button class="lm${node === AN.root ? ' on' : ''}" data-ann="0">Start</button> ` + path.slice(1).map((n, k) =>
+    `<span class="small">${anNum(path[k].fen, k === 0)}</span><button class="lm${n === node ? ' on' : ''}" data-ann="${k + 1}">${esc(n.san)}</button>`).join(' ');
+  const over = anOver(node.fen);
+  if (over) $('anlines').innerHTML = `<p><b>${over.draw ? 'Draw' : 'Checkmate'}.</b> ${over.draw ? 'No search needed.' : (over.winner === 'w' ? 'White' : 'Black') + ' has won.'}</p>`;
+  else if (!node.lines) $('anlines').innerHTML = '<p class="small">Stockfish is looking at this position…</p>';
+  else $('anlines').innerHTML = node.lines.map((l, li) => {
+    const mv = anSan(node.fen, l.pv);
+    return `<div class="anl">${anChip(l.ev)}<div class="pv">` + mv.map((m, k) => `${anNum(m.fen, k === 0) ? `<span class="n">${anNum(m.fen, k === 0)}</span>` : ''}<button class="lm" data-anl="${li}" data-ank="${k}">${esc(m.san)}</button>`).join(' ') + '</div></div>';
+  }).join('') + `<p class="note">${b.turn() === 'w' ? 'White' : 'Black'} to move. Evals are from White's view: + is good for White. Click any move to go there.</p>`;
+  renderTree();
+}
+function renderTree() {
+  const cur = AN.cur, turnOf = n => n.fen.split(' ')[1];
+  // children: best for the side to move first; unknown evals last
+  const order = n => n.kids.slice().sort((a, c) => {
+    if (!a.ev || !c.ev) return (a.ev ? -1 : 0) - (c.ev ? -1 : 0) || 0;
+    const s = turnOf(n) === 'w' ? 1 : -1;
+    return s * (Core.winPct(c.ev) - Core.winPct(a.ev));
+  });
+  const li = n => {
+    const kids = order(n), first = !n.parent || turnOf(n.parent) === 'b' ? true : false;
+    const pre = n.pv && n.pv.length ? anSan(n.fen, n.pv, 6).map((m, k) => anNum(m.fen, k === 0) + m.san).join(' ') : '';
+    const row = `<div class="nd"><button class="tg" data-ant2="${AN.ids.length}" ${kids.length ? '' : 'disabled'} aria-label="${n.open ? 'Collapse' : 'Expand'}">${n.open ? '▾' : '▸'}</button>`
+      + (n.parent ? `<span class="small">${anNum(n.parent.fen, true)}</span><button class="lm${n === cur ? ' on' : ''}" data-anode="${AN.ids.length}">${esc(n.san)}</button>${n.ev ? anChip(n.ev) : ''}${n.you ? '<span class="you">you</span>' : ''}${pre ? `<span class="pre">${esc(pre)}…</span>` : ''}`
+        : `<button class="lm${n === cur ? ' on' : ''}" data-anode="${AN.ids.length}">Start position</button>${n.ev ? anChip(n.ev) : ''}`)
+      + (AN.busy.has(n) ? '<span class="small">thinking…</span>' : !n.lines && !anOver(n.fen) ? `<button class="x" data-anx="${AN.ids.length}" title="Stockfish's best replies here">+</button>` : '') + '</div>';
+    AN.ids.push(n);
+    return `<li>${row}${kids.length && n.open ? `<ul>${kids.map(li).join('')}</ul>` : ''}</li>`;
+  };
+  AN.ids = [];
+  $('antree').innerHTML = `<ul>${li(AN.root)}</ul>`;
+}
+function openAnalysis(fen) { showTab('analysis'); anSet(fen); window.scrollTo(0, 0); }
+$('tab-analysis').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (d.ann != null) return anGo(anPath(AN.cur)[+d.ann]);
+  if (d.anl != null) {
+    // walk the engine line to the clicked move, adding its moves to the tree; each new node keeps the rest
+    // of the line, so the tree can show how it goes on
+    const l = AN.cur.lines[+d.anl]; let n = AN.cur;
+    for (let i = 0; i <= +d.ank; i++) { const k = anChild(n, l.pv[i], 'engine'); if (!k) break; if (!k.pv) k.pv = l.pv.slice(i + 1); n = k; }
+    return anGo(n);
+  }
+  if (d.anode != null) return anGo(AN.ids[+d.anode]);
+  if (d.ant2 != null) { const n = AN.ids[+d.ant2]; n.open = !n.open; return renderTree(); }
+  if (d.anx != null) return anExpand(AN.ids[+d.anx], Math.min(+$('andepth').value, 18), +$('anmpv').value);
+  if (d.ant) { AN.edit.turn = d.ant; return renderEdit(); }
+  if (d.anp) { AN.edit.pick = d.anp; return renderEdit(); }
+  const a = d.an;
+  if (a === 'start') anGo(AN.root);
+  else if (a === 'back' && AN.cur.parent) anGo(AN.cur.parent);
+  else if (a === 'fwd') { const k = AN.cur.last || AN.cur.kids[0]; if (k) anGo(k); }
+  else if (a === 'flip') { AN.flip = !AN.flip; renderAnalysis(); }
+  else if (a === 'play') { const fen = AN.cur.fen; if (anOver(fen)) return; openPlay({ fen, me: fen.split(' ')[1], title: 'Play from the analysis board', ctx: 'You take over the side to move against Stockfish.' }); }
+  else if (a === 'edit') { if (AN.edit) return anEditDone(); anEdit(AN.cur.fen); }
+  else if (a === 'estart') { AN.edit.grid = anGrid(START_FEN); AN.edit.turn = 'w'; renderEdit(); }
+  else if (a === 'eclear') { AN.edit.grid = {}; renderEdit(); }
+  else if (a === 'edone') anEditDone();
+});
+$('anbuild').addEventListener('click', async () => {
+  // Stockfish's best moves here, then its best replies to each (two levels)
+  const node = AN.cur, depth = Math.min(+$('andepth').value, 16), mpv = +$('anmpv').value;
+  $('anbuild').disabled = true;
+  try {
+    if (!node.lines) await anExpand(node, depth, mpv);
+    const tops = node.kids.filter(k => k.ev).sort((a, c) => (node.fen.split(' ')[1] === 'w' ? 1 : -1) * (Core.winPct(c.ev) - Core.winPct(a.ev))).slice(0, mpv);
+    await Promise.all(tops.map(k => anExpand(k, depth, Math.min(3, mpv))));
+  } finally { $('anbuild').disabled = false; }
+});
+$('anboard').addEventListener('click', e => {
+  const el = e.target.closest('[data-sq]'); if (!el || !AN.cur) return;
+  const sq = el.dataset.sq;
+  if (AN.edit) return anPlace(sq);
+  const b = new Chess(AN.cur.fen);
+  if (AN.sel && AN.dots.includes(sq)) {
+    const m = b.move({ from: AN.sel, to: sq, promotion: 'q' });
+    const k = anChild(AN.cur, m.from + m.to + (m.promotion || ''), 'you');
+    if (k && !k.ev) k.you = true;
+    return anGo(k);
+  }
+  const pc = b.get(sq);
+  if (pc && pc.color === b.turn() && sq !== AN.sel) { AN.sel = sq; AN.dots = b.moves({ square: sq, verbose: true }).map(m => m.to); }
+  else { AN.sel = null; AN.dots = []; }
+  renderAnalysis();
+});
+for (const id of ['anmpv', 'andepth']) $(id).addEventListener('change', () => { if (AN.cur) { AN.cur.ldepth = 0; anRun(); } });
+$('anload').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('anin').value.trim(); if (!v) return;
+  const bad = msg => { $('anin').setCustomValidity(msg); $('anin').reportValidity(); };
+  if (/^[1-8pnbrqkPNBRQK]+(\/[1-8pnbrqkPNBRQK]+){7}(\s|$)/.test(v)) {
+    const f = v.split(/\s+/); const fen = [f[0], f[1] || 'w', f[2] || '-', f[3] || '-', f[4] || '0', f[5] || '1'].join(' ');
+    try { new Chess(fen); } catch (err) { return bad('That FEN is not a legal position.'); }
+    $('anin').setCustomValidity(''); return anSet(fen);
+  }
+  const b = new Chess(), ucis = [];
+  try { b.loadPgn(v); } catch {
+    b.reset();
+    for (const tok of v.replace(/\{[^}]*\}/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').split(/\s+/).filter(t => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t))) {
+      try { b.move(tok); } catch { return bad(`"${tok}" is not a legal move there.`); }
+    }
+  }
+  for (const m of b.history({ verbose: true })) ucis.push(m.from + m.to + (m.promotion || ''));
+  $('anin').setCustomValidity('');
+  const start = b.getHeaders && b.getHeaders().FEN ? b.getHeaders().FEN : START_FEN;
+  AN.root = anNode(start); let n = AN.root;
+  for (const u of ucis) { const k = anChild(n, u, 'you'); if (!k) break; n = k; }
+  anGo(n);
+});
+$('anin').addEventListener('input', () => $('anin').setCustomValidity(''));
+document.addEventListener('keydown', e => {
+  if ($('tab-analysis').hidden || !AN.cur || AN.edit || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || !$('play').hidden) return;
+  if (e.key === 'ArrowLeft' && AN.cur.parent) { e.preventDefault(); anGo(AN.cur.parent); }
+  else if (e.key === 'ArrowRight') { const k = AN.cur.last || AN.cur.kids[0]; if (k) { e.preventDefault(); anGo(k); } }
+});
+// ---- setting up a position
+function anGrid(fen) {
+  const g = {};
+  fen.split(' ')[0].split('/').forEach((row, ri) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) f += +ch; else { g[sqName(f, 8 - ri)] = ch; f++; } } });
+  return g;
+}
+function anEdit(fen) { AN.edit = { grid: anGrid(fen), turn: fen.split(' ')[1], pick: 'P' }; $('anedit').hidden = false; $('anlines').hidden = true; renderEdit(); }
+function anFen() {
+  const E = AN.edit, g = E.grid;
+  let rows = [];
+  for (let r = 8; r >= 1; r--) { let row = '', e = 0; for (let f = 0; f < 8; f++) { const p = g[sqName(f, r)]; if (p) { row += (e || '') + p; e = 0; } else e++; } rows.push(row + (e || '')); }
+  let cr = '';
+  if (g.e1 === 'K' && g.h1 === 'R') cr += 'K'; if (g.e1 === 'K' && g.a1 === 'R') cr += 'Q';
+  if (g.e8 === 'k' && g.h8 === 'r') cr += 'k'; if (g.e8 === 'k' && g.a8 === 'r') cr += 'q';
+  return `${rows.join('/')} ${E.turn} ${cr || '-'} - 0 1`;
+}
+function renderEdit() {
+  const E = AN.edit;
+  $('anpal').innerHTML = ['K', 'Q', 'R', 'B', 'N', 'P', 'x', 'k', 'q', 'r', 'b', 'n', 'p'].map(p => p === 'x'
+    ? `<button data-anp="x" aria-pressed="${E.pick === 'x'}" title="Eraser" style="font-size:20px">✕</button>`
+    : `<button data-anp="${p}" aria-pressed="${E.pick === p}" title="${p === p.toUpperCase() ? 'White' : 'Black'} ${PNAME[p.toLowerCase()]}"><svg viewBox="0 0 40 40"><use href="#${p === p.toUpperCase() ? 'w' : 'b'}${p.toLowerCase()}"/></svg></button>`).join('');
+  document.querySelectorAll('[data-ant]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ant === E.turn));
+  document.querySelector('[data-an="edit"]').setAttribute('aria-pressed', 'true');
+  $('anboard').innerHTML = boardHtml({ fen: anFen() }, AN.flip);
+}
+function anPlace(sq) {
+  const E = AN.edit;
+  if (E.pick === 'x' || E.grid[sq] === E.pick) delete E.grid[sq];
+  else if (!('Pp'.includes(E.pick) && /[18]$/.test(sq))) E.grid[sq] = E.pick;
+  renderEdit();
+}
+function anEditDone() {
+  const fen = anFen(), g = Object.values(AN.edit.grid), say = t => { $('anedmsg').innerHTML = `<span class="err">${esc(t)}</span>`; };
+  if (g.filter(p => p === 'K').length !== 1 || g.filter(p => p === 'k').length !== 1) return say('Each side needs exactly one king.');
+  let b; try { b = new Chess(fen); } catch { return say('That is not a legal position.'); }
+  const other = fen.replace(/ [wb] /, AN.edit.turn === 'w' ? ' b ' : ' w ');
+  try { if (new Chess(other).isCheck()) return say(`The side not to move is in check. Switch to ${AN.edit.turn === 'w' ? 'Black' : 'White'} to move.`); } catch {}
+  AN.edit = null; $('anedit').hidden = true; $('anlines').hidden = false;
+  document.querySelector('[data-an="edit"]').setAttribute('aria-pressed', 'false');
+  $('anedmsg').textContent = 'Pick a piece, then click squares to place it. Click a square again with the same piece to clear it.';
+  anSet(b.fen());
+}
+$('anhere').addEventListener('click', () => { if (S.game) openAnalysis(S.game.fens[S.view ? S.view.i : S.ply]); });
+
 // ---------- drag and drop ----------
 // Pieces on the playable boards can be dragged as well as clicked. A drag replays the board's own click
 // logic: a click on the start square selects the piece (and shows its moves), a click on the drop square
@@ -3445,7 +3766,7 @@ function enableDrag(board) {
   board.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     const q = e.target.closest('[data-sq]');
-    if (!q || !q.querySelector('svg')) return;
+    if (!q || !q.querySelector('svg') || (board.noDrag && board.noDrag())) return;
     st = { sq: q.dataset.sq, x: e.clientX, y: e.clientY, drag: false, ghost: null, over: null };
     e.preventDefault();
   });
@@ -3510,7 +3831,8 @@ $('plboard').early = {
   grab: sq => PL.on && !PL.over && (PL.b.get(sq) || {}).color === PL.me,
   ready: () => PL.on && !PL.over && !PL.thinking && PL.b.turn() === PL.me,
 };
-for (const id of ['tboard', 'lboard', 'plboard', 'oxboard']) enableDrag($(id));
+$('anboard').noDrag = () => !!AN.edit; // setting up a position: clicks place pieces
+for (const id of ['tboard', 'lboard', 'plboard', 'oxboard', 'anboard']) enableDrag($(id));
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
