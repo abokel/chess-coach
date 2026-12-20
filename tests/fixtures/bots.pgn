@@ -1,0 +1,40 @@
+[Event "Play vs Bot"]
+[Site "Chess.com"]
+[Date "2026.12.20"]
+[White "Tester"]
+[Black "Nelson"]
+[Result "1-0"]
+[TimeControl "-"]
+[Link "https://www.chess.com/game/computer/111222333"]
+
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0
+
+[Event "Rated game"]
+[Site "https://lichess.org/AbCdEfGh"]
+[Date "2026.12.21"]
+[White "lichess AI level 3"]
+[Black "Tester"]
+[Result "0-1"]
+[TimeControl "600+0"]
+
+1. f3 e5 2. g4 Qh4# 0-1
+
+[Event "Play vs Bot"]
+[Site "Chess.com"]
+[Date "2026.12.20"]
+[White "Tester"]
+[Black "Nelson"]
+[Result "1-0"]
+[TimeControl "-"]
+[Link "https://www.chess.com/game/computer/111222333"]
+
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0
+
+[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2020.03.03"]
+[White "someone"]
+[Black "else"]
+[Result "1/2-1/2"]
+
+1. d4 d5 2. c4 e6 1/2-1/2

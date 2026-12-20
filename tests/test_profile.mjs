@@ -1,0 +1,93 @@
+// Report statistics test: tactic themes, per-game summaries, the aggregate dashboard, skills and the coach note.
+// No engine needed: it uses saved Stockfish analyses in tests/fixtures. Run: node tests/test_profile.mjs
+import { createRequire } from 'module';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..');
+const require = createRequire(import.meta.url);
+const { Chess } = await import(path.join(root, 'vendor/chess.js'));
+const Core = require(path.join(root, 'src/core.js')); globalThis.Core = Core;
+Core.setChess(Chess);
+Core.setBook(JSON.parse(fs.readFileSync(path.join(root, 'data/openings.json'), 'utf8')));
+const G = require(path.join(root, 'src/game.js'));
+const Profile = require(path.join(root, 'src/profile.js'));
+const fx = f => path.join(here, 'fixtures', f);
+let failed = 0;
+const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (!ok) failed++; };
+
+// 1. Tactic themes on hand-made positions
+const motif = (fen, uci) => (Core.motifOf(fen, uci) || {}).motif || null;
+check(motif('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7') === 'mate', 'Qxf7# is a mate');
+check(motif('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'b5c7') === 'fork', 'Nc7+ forks king and rook');
+check(motif('4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1', 'f1b5') === 'pin', 'Bb5 pins the knight to the king');
+check(motif('4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1', 'd1d5') === 'free', 'Rxd5 wins a free queen');
+check(motif('r3k3/8/8/8/8/8/8/4K1N1 w - - 0 1', 'g1f3') === null, 'a quiet move has no theme');
+
+// 2. Per-game summaries, with clock times added to a real game
+function withClocks(pgn, base, spends) {
+  const c = new Chess(); c.loadPgn(pgn);
+  const h = c.getHeaders(), mv = c.history();
+  const clk = [base, base];
+  const body = mv.map((san, k) => {
+    clk[k % 2] = Math.max(1, clk[k % 2] - spends[k % spends.length]);
+    const t = clk[k % 2];
+    return (k % 2 ? '' : (k / 2 + 1) + '. ') + `${san} {[%clk 0:${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}]}`;
+  }).join(' ');
+  const head = Object.entries({ ...h, TimeControl: String(base), Termination: 'PlayerB won on time', UTCDate: '2026.11.03', UTCTime: '19:30:00' }).map(([k, v]) => `[${k} "${v}"]`).join('\n');
+  return head + '\n\n' + body + ' ' + h.Result;
+}
+const D = JSON.parse(fs.readFileSync(fx('game1_d18.json'), 'utf8'));
+const pgn = withClocks(D.pgn, 600, [1, 4, 9, 2, 15, 3, 30]);
+const g = G.prepareGame(pgn, Chess);
+const res = Core.classifyGame(g.moves, D.pos);
+const t0 = Date.now();
+const black = Profile.summarize(g, D.pos, res, 'PlayerB', { id: 'g1b', pgn, ts: Date.UTC(2026, 10, 3, 19, 30) });
+const white = Profile.summarize(g, D.pos, res, 'PlayerA', { id: 'g1w', pgn, ts: Date.UTC(2026, 10, 3, 20, 10) });
+const ms = Date.now() - t0;
+check(black.opp === 'PlayerA' && white.opp === 'PlayerB', 'opponent names survive the summary');
+check(black.hasClock && black.moves.every(m => typeof m.spent === 'number'), 'time spent is read for every move');
+check(black.moves.some(m => m.fast === true) && black.moves.some(m => m.fast === false), 'quick and thought-out moves are told apart');
+check(typeof black.ev12 === 'number' && Math.abs(black.ev12 + white.ev12) < 1e-9, 'eval after move 12 is mirrored between the two sides');
+check(black.result === 'win' && white.onTime === 'loss', 'a loss on time is recognized');
+check(black.first && black.first.san === 'e5' && black.vs === 'e4', 'first move and the reply to 1.e4 are recorded');
+check(black.eg && black.eg.ply > 0 && ['pawn', 'rook', 'minor', 'queen', 'mixed'].includes(black.eg.type), 'endgame entry is found (' + (black.eg && black.eg.type) + ')');
+check([...black.chances, ...white.chances].every(c => ['fork', 'pin', 'free', 'mate'].includes(c.motif) && typeof c.found === 'boolean'), 'tactical chances carry a theme and a found flag');
+check(Object.values(white.oppCls).reduce((a, b) => a + b, 0) === res.filter(r => r.color === 'b').length, "opponent's move labels are counted");
+check(ms < 400, `summaries are fast (${ms} ms for two)`);
+
+// 3. Aggregate dashboard, skills and coach note
+const O = JSON.parse(fs.readFileSync(fx('opera_d16.json'), 'utf8'));
+const og = G.prepareGame(O.pgn, Chess);
+const ores = Core.classifyGame(og.moves, O.pos);
+const opera = Profile.summarize(og, O.pos, ores, 'Morphy', { id: 'op', pgn: O.pgn, ts: Date.UTC(2026, 10, 4, 9) });
+const s = Profile.aggregate([black, white, opera, { ...black, id: 'g1b2', ts: black.ts + 864e5 }]);
+check(s.games === 4 && Object.keys(s.skills).length === 6, 'aggregate has 4 games and 6 skills');
+check(Object.values(s.skills).every(k => k.score === null || (k.score >= 0 && k.score <= 100)), 'skill scores are 0 to 100 or empty');
+check(s.opening.firstW.moves[0].san === 'e4' && s.opening.firstB[0].vs === 'e4', 'first-move tables are built');
+check(s.opening.ev12.all.n === 4 && s.opening.lines.length >= 2, 'openings: eval after move 12 and lines');
+check(s.tactics.youPer >= 0 && s.tactics.themPer >= 0 && Object.keys(s.tactics.motifs).length === 4, 'tactics: errors you vs them, four themes');
+check(s.phaseErr.middlegame && s.endgame.reached >= 1, 'errors by phase and endgames reached');
+check(s.conv.up.length === 4 && s.conv.down.length === 4, 'conversion buckets');
+check(s.clock.games === 3 && s.clock.lostOnTime === 1 && s.clock.losses === 1, 'clock: time losses counted (' + s.clock.lostOnTime + ' of ' + s.clock.losses + ')');
+check(s.habits.sessions >= 2 && s.habits.days.length === 7 && s.habits.opp.similar.n + s.habits.opp.stronger.n + s.habits.opp.weaker.n >= 0, 'habits: sessions, days, opponent strength');
+const note = Profile.coach(s);
+check(Array.isArray(note) && note.length >= 1 && note.every(p => typeof p[0] === 'string'), 'coach note is built');
+check(Profile.takeaways(s).length >= 1, 'takeaways still work');
+
+// people vs bots, and progress over time
+const many = [];
+for (let k = 0; k < 30; k++) { const base = k % 2 ? black : white; many.push({ ...base, id: 'p' + k, ts: Date.UTC(2026, 6 + 2 * Math.floor(k / 10), 1 + k % 10), bot: k % 3 === 0 }); }
+const sv = Profile.aggregate(many);
+check(sv.vsType.bots.n === 10 && sv.vsType.people.n === 20, 'people vs bots counts (' + sv.vsType.bots.n + ' bots)');
+check(sv.vsType.bots.acc != null && sv.vsType.people.acc != null, 'people vs bots accuracy');
+const pr = Profile.progress(many);
+check(pr && pr.unit === 'month' && pr.periods.length === 3 && pr.periods.every(p => p.n === 10), 'progress: 3 monthly periods of 10 games');
+check(pr.periods[0].key === '2026-07' && pr.periods[2].key === '2026-11', 'progress: oldest period first');
+const pw = Profile.progress(many.map((x, k) => ({ ...x, ts: Date.UTC(2026, 10, 2 + k) })));
+check(pw && pw.unit === 'week' && pw.periods.every(p => p.n >= 5), 'progress: weekly when the games span under 90 days');
+check(Profile.progress(many.slice(0, 5)) === null, 'progress: needs at least 10 games');
+
+console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+process.exit(failed ? 1 : 0);

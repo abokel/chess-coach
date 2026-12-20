@@ -1,0 +1,272 @@
+"""End-to-end test of the built program in a real browser (optional; needs Playwright).
+
+  pip install playwright && python -m playwright install chromium
+  python build.py
+  python tests/e2e_program.py
+
+Starts dist/Chess Coach/chess_coach.py on port 8790, serves fake chess.com responses from
+tests/fixtures/mock_chesscom (user "Tester"), then checks: saved game lists, single-game analysis,
+a 50-game report, the dashboard, the trainer, the openings course, and the updater. Uses its own
+temporary copy and data folder, so your real saved data is never touched.
+"""
+import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.parse, zipfile
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MOCK = os.path.join(ROOT, "tests", "fixtures", "mock_chesscom")
+BASE = "https://api.chess.com/pub/player/tester/games/"
+FAKE = {BASE + "archives": json.dumps({"archives": [BASE + "2026/11", BASE + "2026/12"]}),
+        BASE + "2026/11": open(os.path.join(MOCK, "mock_m11.json")).read(),
+        BASE + "2026/12": open(os.path.join(MOCK, "mock_m12.json")).read()}
+
+
+async def fake_fetch(route):
+    url = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["url"][0]
+    body = FAKE.get(url)
+    await route.fulfill(status=200 if body else 404, headers={"Content-Type": "application/json"}, body=body or "{}")
+
+
+async def drill_line(pg):
+    for _ in range(80):
+        st = await pg.evaluate("({ph: ChessCoach.LEARN.S.phase})")
+        if st["ph"] == "done": return
+        if st["ph"] == "auto": await pg.wait_for_timeout(150); continue
+        u = await pg.evaluate("ChessCoach.LEARN.S.L.plies[ChessCoach.LEARN.S.ply].uci")
+        await pg.click(f'#lboard [data-sq="{u[:2]}"]'); await pg.click(f'#lboard [data-sq="{u[2:4]}"]'); await pg.wait_for_timeout(50)
+
+
+async def run(url):
+    fails = []
+    def check(ok, msg):
+        print(("PASS " if ok else "FAIL ") + msg)
+        if not ok:
+            fails.append(msg)
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        pg = await b.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        await pg.route("**/api/fetch*", fake_fetch)
+        await pg.goto(url); await pg.wait_for_timeout(800)
+        check(await pg.evaluate("document.body.classList.contains('app')"), "page runs in program mode")
+        await pg.fill("#user", "Tester"); await pg.wait_for_timeout(600)
+        await pg.click("#gload")
+        await pg.wait_for_function("document.getElementById('gstatus').textContent.includes('saved')", timeout=30000)
+        check(await pg.locator("#glist button").count() == 80, "80 games fetched and listed")
+        await pg.reload(); await pg.wait_for_timeout(1500)
+        check(await pg.locator("#glist button").count() == 80, "games still listed after reload (saved)")
+        # bot games: chess.com doesn't share them, so they are added from a .pgn file (kept with the account)
+        await pg.set_input_files("#gimport", os.path.join(ROOT, "tests", "fixtures", "bots.pgn")); await pg.wait_for_timeout(500)
+        st = await pg.inner_text("#gstatus")
+        check("Added 2 games (2 against bots)" in st and "1 was already saved" in st and "1 didn't include" in st, "bot games import from a .pgn (" + st + ")")
+        check(await pg.locator("#glist button").count() == 82 and await pg.locator("#glist .tag").count() == 2, "imported bot games listed and tagged")
+        await pg.select_option("#oppf", "bots"); await pg.wait_for_timeout(200)
+        check(await pg.locator("#glist button").count() == 2, "Opponents filter: bots only")
+        await pg.select_option("#oppf", "people"); await pg.wait_for_timeout(200)
+        check(await pg.locator("#glist button").count() == 80, "Opponents filter: people only")
+        await pg.select_option("#oppf", ""); await pg.reload(); await pg.wait_for_timeout(1500)
+        check(await pg.locator("#glist button").count() == 82, "imported games are saved")
+        await pg.select_option("#depth", "14")
+        await pg.locator("#glist button").nth(0).click()
+        await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done') || document.querySelector('#status .err')", timeout=600000)
+        check((await pg.inner_text("#status")).startswith("Done"), "single game analyzed")
+        await pg.click("#t-report"); await pg.select_option("#ngames", "50"); await pg.select_option("#rdepth", "10")
+        await pg.click("#rgo")
+        await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done') || document.querySelector('#rstatus .err')", timeout=1800000)
+        check((await pg.inner_text("#rstatus")).startswith("Done"), "50-game report built")
+        for tab in ["highlights", "openings", "tactics", "endgames", "conversion", "clock", "habits", "games", "overview"]:
+            await pg.click(f'[data-rt="{tab}"]'); await pg.wait_for_timeout(150)
+            check(await pg.locator(f"#rp-{tab}").is_visible(), f"report tab '{tab}' shows")
+        await pg.click('[data-rt="highlights"]'); await pg.wait_for_timeout(150)
+        hh = await pg.inner_text("#hlh"); ncards = await pg.locator("#hlgrid .hlcard").count()
+        check("brilliant and" in hh and ncards > 0, "best moves tab lists brilliant and great moves (" + hh.split("\n")[1][:60] + f", {ncards} cards)")
+        if ncards:
+            await pg.locator("#hlgrid .hlcard").nth(0).click(); await pg.wait_for_timeout(500)
+            check(await pg.locator("#tab-review").is_visible() and await pg.locator("#moves .on, #moves [aria-current]").count() >= 0, "a best move opens its game in the review")
+            await pg.click("#t-report"); await pg.click('[data-rt="overview"]'); await pg.wait_for_timeout(150)
+        check(await pg.locator("#meters .meter").count() == 6, "skill profile lists 6 skills")
+        check(len(await pg.inner_text("#rcoach")) > 40, "coach note is written")
+        check(await pg.locator("#radar polygon").count() >= 5, "skill radar drawn")
+        # training: open today's session, use the answer, and the count moves on
+        check(not await pg.locator("#tstart").is_disabled(), "training has positions")
+        await pg.click("#tstart"); await pg.wait_for_timeout(300)
+        check(await pg.locator("#rtrain").is_visible() and await pg.locator("#tboard .sq").count() == 64, "trainer opens with a board")
+        await pg.click('[data-tv="show"]'); await pg.wait_for_timeout(200)
+        check("best move was" in await pg.inner_text("#tfb"), "trainer shows the answer")
+        await pg.click('[data-tv="next"]'); await pg.wait_for_timeout(300)
+        # play the engine's move by clicking its squares (read from the hint)
+        await pg.click('[data-tv="hint"]'); await pg.wait_for_timeout(150)
+        frm = (await pg.inner_text("#tfb")).split(" on ")[1][:2]
+        await pg.click(f'#tboard [data-sq="{frm}"]'); await pg.wait_for_timeout(150)
+        check(await pg.locator("#tboard .md").count() >= 1, "selecting a piece shows its moves")
+        best = await pg.evaluate("ChessCoach.TRAIN.active.P.best.uci")
+        await pg.click(f'#tboard [data-sq="{best[2:4]}"]'); await pg.wait_for_timeout(400)
+        check("Correct" in await pg.inner_text("#tfb"), "playing the best move is accepted")
+        # preloading: the next position's replies are scored ahead of time, so a wrong move is judged at once
+        await pg.click('[data-tv="next"]'); await pg.wait_for_timeout(200)
+        ready = """() => { const A = ChessCoach.TRAIN.active; for (const [k, E] of ChessCoach.PRE.mem) if (k.startsWith(A.fen + '|') && E.done) return true; return false; }"""
+        await pg.wait_for_function(ready, timeout=120000)
+        worst = await pg.evaluate("""() => { const A = ChessCoach.TRAIN.active, w = A.color === 'w' ? 1 : -1;
+            const sc = ev => ev.mate != null ? w * Math.sign(ev.mate) * (1e5 - Math.abs(ev.mate)) : w * ev.cp;
+            for (const [k, E] of ChessCoach.PRE.mem) if (k.startsWith(A.fen + '|') && E.done) {
+              return [...E.evs].sort((a, b) => sc(a[1]) - sc(b[1]))[0][0]; } }""")
+        await pg.click(f'#tboard [data-sq="{worst[:2]}"]'); await pg.click(f'#tboard [data-sq="{worst[2:4]}"]')
+        await pg.wait_for_timeout(60)
+        fb = await pg.inner_text("#tfb")
+        check("Not quite" in fb and "Checking" not in fb, "a preloaded wrong move is judged instantly (" + fb[:60] + ")")
+        keys = await pg.evaluate("fetch('/api/kvkeys/meta').then(r => r.json())")
+        keys = keys.get("keys", keys) if isinstance(keys, dict) else keys
+        check(any(str(k).startswith("pre:") for k in keys), "preloaded answers are saved")
+        await pg.wait_for_timeout(1200)
+        await pg.click("#texit"); await pg.wait_for_timeout(200)
+        check("2 of" in await pg.inner_text("#sesscount"), "session count advances (" + await pg.inner_text("#sesscount") + ")")
+        check("1" in await pg.inner_text("#trainstats"), "training stats filled in")
+        # retry list: the position whose answer was shown comes back tomorrow
+        srs = await pg.evaluate("Object.entries(ChessCoach.TRAIN.data.srs).map(([k, e]) => [k, e.box, e.due, e.misses])")
+        check(len(srs) == 2 and all(x[1] == 1 and x[3] == 1 for x in srs), "positions with a shown answer or a hint go on the retry list (%s)" % srs)
+        check("Retry list: 2 positions" in await pg.inner_text("#trainstats"), "training stats count the retry list")
+        # openings: the report links to the course, a line can be studied and drilled, and your games are checked
+        await pg.click('[data-rt="openings"]'); await pg.click('[data-learn="london"]'); await pg.wait_for_timeout(300)
+        check(await pg.locator("#tab-learn").is_visible() and await pg.locator("#llines .lline").count() >= 8, "openings course opens from the report")
+        lg = await pg.inner_text("#lgames")
+        check("Build a playing report" not in lg and len(lg) > 30, "course checks your own games (" + lg[:70].replace("\n", " ") + ")")
+        await pg.click("#lgo"); await pg.wait_for_timeout(200)
+        for _ in range(3): await pg.click('[data-lv="next"]')
+        await pg.wait_for_timeout(100)
+        check("Bf4" in await pg.inner_text("#lfb"), "study mode explains each move")
+        await pg.click('[data-lv="play"]'); await pg.wait_for_timeout(100)
+        for _ in range(60):
+            st = await pg.evaluate("({ph: ChessCoach.LEARN.S.phase})")
+            if st["ph"] == "done": break
+            if st["ph"] == "auto": await pg.wait_for_timeout(150); continue
+            u = await pg.evaluate("ChessCoach.LEARN.S.L.plies[ChessCoach.LEARN.S.ply].uci")
+            await pg.click(f'#lboard [data-sq="{u[:2]}"]'); await pg.click(f'#lboard [data-sq="{u[2:4]}"]'); await pg.wait_for_timeout(50)
+        check("No mistakes" in await pg.inner_text("#lfb"), "drilling a line cleanly schedules its review")
+        await pg.click("#lexit"); await pg.wait_for_timeout(200)
+        ls = (await pg.inner_text("#lstats")).replace("\n", " ")
+        check("1 line started" in ls, "course progress is saved (" + ls + ")")
+        check(await pg.inner_text("#t-learn") == "Learn", "the tab is called Learn")
+        # Black repertoire: the Caro-Kann course, its board seen from Black's side, and playing on after a line
+        await pg.click('[data-course="caro"]'); await pg.wait_for_timeout(300)
+        check("Caro-Kann" in await pg.inner_text("#lname") and await pg.locator("#llines .lline").count() == 10, "the Caro-Kann course opens")
+        await pg.click("#lgo"); await pg.wait_for_timeout(200); await pg.click('[data-lv="play"]'); await pg.wait_for_timeout(100)
+        await drill_line(pg)
+        check("No mistakes" in await pg.inner_text("#lfb"), "a Caro-Kann line drills as Black (White's moves play automatically)")
+        await pg.click('[data-lv="playon"]'); await pg.wait_for_timeout(300)
+        check(await pg.locator("#play").is_visible() and "Play on" in await pg.inner_text("#pltitle"), "play on vs Stockfish opens after a line")
+        await pg.wait_for_function("ChessCoach.PL.b.history().length === 1 && !ChessCoach.PL.thinking", timeout=30000)
+        check(await pg.evaluate("ChessCoach.PL.me") == "b", "Stockfish makes White's move, you play Black")
+        await pg.click('[data-pl="hint"]'); await pg.wait_for_function("ChessCoach.PL.arrows.length", timeout=30000)
+        u = await pg.evaluate("ChessCoach.PL.arrows[0].uci")
+        await pg.click(f'#plboard [data-sq="{u[:2]}"]'); await pg.click(f'#plboard [data-sq="{u[2:4]}"]')
+        await pg.wait_for_function("ChessCoach.PL.b.history().length === 3 && !ChessCoach.PL.thinking", timeout=30000)
+        check(True, "a move against Stockfish gets a reply")
+        await pg.click('[data-pl="undo"]'); await pg.wait_for_timeout(100)
+        check(await pg.evaluate("ChessCoach.PL.b.history().length") == 1, "take back undoes your move and the reply")
+        await pg.click("#plexit"); await pg.click("#lexit"); await pg.wait_for_timeout(200)
+        check("1 due" not in await pg.inner_text("#lpick") and await pg.locator('[data-course="caro"][aria-pressed="true"]').count() == 1, "course picker shows the courses")
+        # endgame drills: mate with two rooks (following the hints), saved progress, then review the game
+        await pg.click('[data-eg="two-rooks"]'); await pg.wait_for_timeout(300)
+        for _ in range(12):
+            if await pg.evaluate("!!ChessCoach.PL.over"): break
+            await pg.click('[data-pl="hint"]'); await pg.wait_for_function("ChessCoach.PL.arrows.length", timeout=30000)
+            u = await pg.evaluate("ChessCoach.PL.arrows[0].uci")
+            await pg.click(f'#plboard [data-sq="{u[:2]}"]'); await pg.click(f'#plboard [data-sq="{u[2:4]}"]')
+            await pg.wait_for_function("!ChessCoach.PL.thinking", timeout=30000)
+        check("Checkmate" in await pg.inner_text("#plfb") and "with help" in await pg.inner_text("#plfb"), "two-rook drill: mate is recognised (with help)")
+        n = await pg.evaluate("ChessCoach.PL.b.history().length")
+        await pg.evaluate("document.getElementById('status').textContent = ''")
+        await pg.click('[data-pl="analyze"]')
+        await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done')", timeout=120000)
+        check(await pg.evaluate("ChessCoach.S.game.moves.length") == n and (await pg.evaluate("ChessCoach.S.game.startFen")).startswith("8/8/3k4"), "a drill game opens in the review from its start position")
+        await pg.click("#t-learn"); await pg.wait_for_timeout(200)
+        check("1 of 8 done" in await pg.inner_text("#egsum"), "drill progress is saved (" + await pg.inner_text("#egsum") + ")")
+        await pg.click("#t-report"); await pg.wait_for_timeout(200)
+        await pg.click('[data-rt="tactics"]')
+        await pg.locator("#rworst button").nth(0).click(); await pg.wait_for_timeout(500)
+        txt = await pg.inner_text("#expl")
+        check("You played" in txt and await pg.locator("#board .arrows line").count() >= 1, "costliest move opens the better-move viewer")
+        # retry my mistakes: this game's errors in the trainer, then back to the game
+        await pg.click("#retry"); await pg.wait_for_timeout(400)
+        check(await pg.locator("#rtrain").is_visible() and await pg.inner_text("#texit") == "Back to the game", "retry my mistakes opens the trainer")
+        await pg.click("#texit"); await pg.wait_for_timeout(300)
+        check(await pg.locator("#tab-review").is_visible(), "back to the game from the retry session")
+        await pg.click("#t-report")
+        await pg.evaluate("document.getElementById('rstatus').textContent = ''")  # don't match the first run's "Done"
+        await pg.click("#rgo")
+        await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done')", timeout=300000)
+        txt = await pg.inner_text("#rstatus")
+        check("loaded from earlier runs" in txt, "second report run reuses saved analyses (" + txt + ")")
+        # progress over time and people vs bots on the Overview
+        await pg.click('[data-rt="overview"]'); await pg.wait_for_timeout(200)
+        check(await pg.locator("#progcard").is_visible() and await pg.locator("#progtab tr").count() >= 3, "progress over time table (" + (await pg.inner_text("#proghead"))[:80] + ")")
+        check(await pg.locator("#vscard").is_visible() and "Against bots" in await pg.inner_text("#vsbody"), "people vs bots card")
+        await pg.locator("#rp-overview").screenshot(path=os.path.join(ROOT, "dist", "overview.png")) if os.environ.get("SHOT") else None
+        # a day later (simulated), the retry position is due in the Positions to retry module
+        await pg.evaluate("Object.values(ChessCoach.TRAIN.data.srs).forEach(e => e.due -= 1)")
+        await pg.evaluate("document.getElementById('rstatus').textContent = ''")
+        await pg.click("#rgo")
+        await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done')", timeout=300000)
+        row = await pg.inner_text('[data-mod="review"]')
+        check("0 / 2" in row.replace("\n", " "), "a due retry position is in today's training (" + row.replace("\n", " ") + ")")
+        await pg.click('[data-mod="review"]'); await pg.wait_for_timeout(300)
+        check("Retry" in await pg.inner_text("#tctx"), "the retry position says it is a retry")
+        best = await pg.evaluate("ChessCoach.TRAIN.active.P.best.uci")
+        await pg.click(f'#tboard [data-sq="{best[:2]}"]'); await pg.click(f'#tboard [data-sq="{best[2:4]}"]'); await pg.wait_for_timeout(400)
+        e = await pg.evaluate("Object.values(ChessCoach.TRAIN.data.srs).map(e => [e.box, e.due])")
+        check(len(e) == 2 and sorted(x[0] for x in e) == [1, 2], "solving one cleanly moves it up a box (%s)" % e)
+        await pg.wait_for_timeout(1200); await pg.click("#texit"); await pg.wait_for_timeout(200)
+        # a shallower report reuses the deeper analyses already saved
+        await pg.select_option("#rdepth", "8"); await pg.wait_for_timeout(200)
+        check("already analyzed" in await pg.inner_text("#rest"), "estimate sees saved deeper analyses (" + await pg.inner_text("#rest") + ")")
+        await pg.evaluate("document.getElementById('rstatus').textContent = ''")
+        await pg.click("#rgo")
+        await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done')", timeout=300000)
+        txt = await pg.inner_text("#rstatus")
+        check("50 loaded from earlier runs" in txt, "depth 8 report reuses depth 10 analyses (" + txt + ")")
+        # updater: a newer zip in Downloads is offered, installs, and the program comes back with the data intact
+        check("version" in await pg.inner_text("#appver"), "footer shows the version (" + await pg.inner_text("#appver") + ")")
+        check(await pg.locator("#updbar").is_visible() and "9999" in await pg.inner_text("#updmsg"), "update bar offers the newer zip in Downloads")
+        async with pg.expect_navigation(timeout=90000):
+            await pg.click("#updgo")
+        await pg.wait_for_function("document.getElementById('appver').textContent.includes('9999')", timeout=30000)
+        check(True, "update installs and the page reloads into the new version")
+        await pg.wait_for_timeout(1500)
+        check(await pg.locator("#glist button").count() == 82, "saved games are still there after the update")
+        check(await pg.locator("#updbar").is_hidden(), "no update offered once installed")
+        check(not errors, "no page errors" + ("" if not errors else ": " + "; ".join(errors)))
+        await b.close()
+    return fails
+
+
+def main():
+    src = os.path.join(ROOT, "dist", "Chess Coach")
+    if not os.path.isfile(os.path.join(src, "chess_coach.py")):
+        sys.exit("Run python build.py first.")
+    tmp = tempfile.mkdtemp()
+    work = os.path.join(tmp, "Chess Coach")
+    shutil.copytree(src, work, ignore=shutil.ignore_patterns("chess_coach.db*"))
+    # a fake home with a newer build of this same program in Downloads, for the updater check
+    home = os.path.join(tmp, "home")
+    os.makedirs(os.path.join(home, "Downloads"))
+    with zipfile.ZipFile(os.path.join(ROOT, "dist", "Chess Coach.zip")) as zin, \
+            zipfile.ZipFile(os.path.join(home, "Downloads", "Chess Coach (ready to run).zip"), "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info)
+            if info.filename.endswith("chess_coach.py"):
+                data = re.sub(rb'^VERSION = "[^"]*"', b'VERSION = "9999.01.01.0000"', data, count=1, flags=re.M)
+            zout.writestr(info, data)
+    env = dict(os.environ, HOME=home, USERPROFILE=home)
+    proc = subprocess.Popen([sys.executable, "chess_coach.py", "--no-browser", "--port", "8790", "--data", os.path.join(tmp, "data")],
+                            cwd=work, env=env)
+    try:
+        time.sleep(5)
+        fails = asyncio.run(run("http://127.0.0.1:8790/"))
+    finally:
+        proc.terminate(); shutil.rmtree(tmp, ignore_errors=True)
+    print("\n%d check(s) failed" % len(fails) if fails else "\nall checks passed")
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

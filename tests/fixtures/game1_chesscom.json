@@ -1,0 +1,14 @@
+{
+  "about": "chess.com Game Review of PlayerA vs PlayerB (0-1), from the owner's screenshots on 2026-12-18; player names replaced. 'labels' are the moves chess.com marked with an icon in its move list (key = moveNumber.color). Unmarked moves are best/excellent/good/inaccuracy and can't be told apart from the list.",
+  "pgn": "game1.pgn",
+  "positions": "game1_d18.json (native Stockfish 18, depth 18, MultiPV 2)",
+  "accuracy": { "w": 68.8, "b": 75.9 },
+  "counts": {
+    "w": { "brilliant": 0, "great": 2, "book": 5, "best": 19, "excellent": 15, "good": 4, "inaccuracy": 5, "mistake": 2, "miss": 5, "blunder": 2 },
+    "b": { "brilliant": 0, "great": 2, "book": 5, "best": 20, "excellent": 19, "good": 4, "inaccuracy": 1, "mistake": 3, "miss": 1, "blunder": 4 }
+  },
+  "labels": {
+    "10.w": "miss", "15.w": "miss", "18.w": "mistake", "22.w": "great", "23.w": "miss", "24.w": "miss", "25.w": "mistake", "27.w": "great", "41.w": "blunder", "45.w": "blunder",
+    "5.b": "book", "7.b": "mistake", "9.b": "mistake", "16.b": "mistake", "18.b": "excellent", "21.b": "blunder", "22.b": "blunder", "23.b": "blunder", "25.b": "blunder", "41.b": "great", "45.b": "great", "59.b": "miss"
+  }
+}
