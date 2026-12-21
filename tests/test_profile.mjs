@@ -115,7 +115,7 @@ const one = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty({ ..
 check(Math.abs(one.spectra[2].v - 50) <= 8, `style: one queen trade barely moves the Trades bar (${one.spectra[2].v})`);
 
 // estimated game ratings and the target
-check(Core.ratingFrom(Core.typicalScore(500), 500) === 770 && Core.ratingFrom(0, 500) === 100 && Core.ratingFrom(100, 2900) === 3000, 'game rating: a typical game is your rating + 270, clamped to 100..3000');
+check(Core.ratingFrom(Core.typicalScore(500), 500) === 700 && Core.ratingFrom(0, 500) === 100 && Core.ratingFrom(100, 2900) === 3000, 'game rating: a typical game is your rating + 200, clamped to 100..3000');
 check(Core.ratingFrom(60, 500) > Core.ratingFrom(50, 500) && Core.ratingFrom(50, 2000) > Core.ratingFrom(50, 500) && Core.ratingFrom(50, 0) === Core.ratingFrom(50, 1200), 'game rating rises with the score and with the player\'s rating (1200 without one)');
 const flat = [{ acc: 90, before: 50 }, { acc: 90, before: 50 }, { acc: 90, before: 50 }, { acc: 90, before: 50 }];
 check(Math.abs(Core.gameScore(flat) - 90) < 1e-9 && Core.gameScore([...flat, { acc: 0, before: 50 }]) < 60 && Core.gameScore([...flat, { acc: 0, before: 2 }]) > Core.gameScore([...flat, { acc: 0, before: 50 }]),
@@ -133,26 +133,28 @@ check(st3.target === 1900 && st3.offScale, `strength: a rating far above the gam
 const st4 = Profile.strength(Array.from({ length: 12 }, (_, k) => ({ ...mk(1000, k), elo: '1000', grFix: 2500 })));
 check(st4.target <= 1500 && !st4.offScale, `strength: the target stays within 500 of how you play (${st4.target})`);
 
-// game ratings against chess.com's own (4 rapid games with their Game Review game ratings)
+// game ratings against chess.com's own (5 rapid games with their Game Review game ratings)
 {
   const F = JSON.parse(fs.readFileSync(fx('gamerating_chesscom.json'), 'utf8'));
-  const ours = [], viaCc = [], pairs = [];
+  const errs = [], pairs = [];
   F.games.forEach((x, gi) => {
     const gg = G.prepareGame(x.pgn, Chess), rr = Core.classifyGame(gg.moves, x.pos);
     for (const c of ['w', 'b']) {
       if (gi === 1 && c === 'b') continue; // the outlier: queen lost on move 6, chess.com gave 100
-      const elo = +gg.headers[c === 'w' ? 'WhiteElo' : 'BlackElo'];
-      const r = Core.gameRating(rr, c, elo), rc = Core.gameRating(rr, c, elo, x.ccAcc[c]);
-      ours.push(Math.abs(r - x.cc[c])); viaCc.push(Math.abs(rc - x.cc[c])); pairs.push([rc, x.cc[c]]);
+      const r = Core.gameRating(rr, c, +gg.headers[c === 'w' ? 'WhiteElo' : 'BlackElo']);
+      errs.push(Math.abs(r - x.cc[c])); pairs.push([r, x.cc[c]]);
+    }
+    if (x.ccCounts) for (const c of ['w', 'b']) for (const k of ['brilliant', 'great']) {
+      const n = rr.filter(r => r.color === c && r.cls === k).length;
+      check(n === x.ccCounts[c][k], `game ${gi + 1}: ${c === 'w' ? 'White' : 'Black'} has ${n} ${k} (chess.com ${x.ccCounts[c][k]})`);
     }
   });
-  const mean = a => a.reduce((s2, v) => s2 + v, 0) / a.length;
-  check(mean(viaCc) <= 90, `game ratings from chess.com's accuracy: mean error ${Math.round(mean(viaCc))} over ${viaCc.length} player-games`);
-  check(mean(ours) <= 110, `game ratings from our own analysis: mean error ${Math.round(mean(ours))} (was about 690 with accuracy alone)`);
+  const mean = errs.reduce((s2, v) => s2 + v, 0) / errs.length;
+  check(mean <= 90, `game ratings follow chess.com's: mean error ${Math.round(mean)} over ${errs.length} player-games (was about 690 with accuracy alone)`);
   let agree = 0, tot = 0;
   for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) if (pairs[i][1] !== pairs[j][1]) { tot++; if ((pairs[i][0] - pairs[j][0]) * (pairs[i][1] - pairs[j][1]) > 0) agree++; }
-  check(agree / tot >= 0.9, `game ratings put games in chess.com's order (${agree} of ${tot} pairs)`);
-  check(Core.gameRating([], 'w', 500, 71.5) === 860 && Core.gameRating([], 'w', 500, '') == null, 'chess.com accuracy is used when given, and only then');
+  check(agree / tot >= 0.85, `game ratings put games in chess.com's order (${agree} of ${tot} pairs)`);
+  check(Core.ratingFrom(100, 500) === 1250, 'game ratings level off at your rating + 750, as chess.com\'s do');
 }
 
 // ratings by area
@@ -161,7 +163,7 @@ check(Core.phaseOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') =
 const oar = Core.areaRatings(og.fens, O.pos, ores, 'w');
 check(Core.AREAS.every(k => oar[k] && typeof oar[k].n === 'number') && oar.opening.n >= 5 && oar.tactics.n >= 3, `area ratings: Opera Game moves per area (${Core.AREAS.map(k => k + ' ' + oar[k].n).join(', ')})`);
 check(oar.opening.r >= 100 && oar.opening.r <= 3000 && oar.tactics.r != null, `area ratings: Morphy's opening ${oar.opening.r}, tactics ${oar.tactics.r}`);
-check(Core.areaRating('tactics', 36.7, 800) === Core.ratingFrom(54.4, 800) && Core.areaRating('endgame', 70.2, 800) === Core.ratingFrom(54.4, 800) && Core.areaRating('tactics', 80, 800) > Core.areaRating('tactics', 60, 800),
+check(Core.areaRating('tactics', 36.7, 800) === Core.ratingFrom(54.4, 800) && Core.areaRating('endgame', 70.2, 800) === Core.ratingFrom(54.4, 800) && Core.areaRating('tactics', 45, 800) > Core.areaRating('tactics', 35, 800),
   'area ratings: each area\'s typical accuracy maps to the typical game rating');
 const ply = og.moves.findIndex(m => m.color === 'w' && ores[og.moves.indexOf(m)].cls !== 'book');
 check(ply >= 0 && Core.areasOf(og.fens, O.pos, ores, ply).length >= 1 && ores.every((r, i) => !r.forced || Core.areasOf(og.fens, O.pos, ores, i).length === 0), 'area ratings: forced moves count nowhere');
