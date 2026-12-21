@@ -112,13 +112,17 @@ const Profile = (() => {
     // (each from that player's rating in this game, as chess.com does)
     const eloOf = c => +(c === 'w' ? h.WhiteElo : h.BlackElo) || 0;
     const oc = color === 'w' ? 'b' : 'w';
-    const gr = Core.gameRating(res, color, eloOf(color)), ogr = Core.gameRating(res, oc, eloOf(oc));
+    // (chess.com's own accuracy, when it reviewed the game, gives the closest match to its Game Rating)
+    const ccOf = c => { const v = meta.cc && meta.cc[c === 'w' ? 'white' : 'black']; return v != null && isFinite(+v) ? +v : null; };
+    const gr = Core.gameRating(res, color, eloOf(color), ccOf(color)), ogr = Core.gameRating(res, oc, eloOf(oc), ccOf(oc));
     let grFix = null;
     if (gr != null) {
-      const own = res.filter(r => r.color === color).map(r => ({ ...r }));
-      const accs = own.map(r => r.acc).sort((a, b) => a - b), worst = own.reduce((w, r) => (r.acc < w.acc ? r : w), own[0]);
+      // our own estimate with the worst move as good as your median move; the gain is added to gr
+      const own = res.filter(r => r.color === color), fixed = own.map(r => ({ ...r }));
+      const accs = own.map(r => r.acc).sort((a, b) => a - b), worst = fixed.reduce((w, r) => (r.acc < w.acc ? r : w), fixed[0]);
       worst.acc = Math.max(worst.acc, accs[accs.length >> 1]);
-      grFix = Math.max(gr, Core.ratingFrom(Core.gameScore(own), eloOf(color)));
+      const base = Core.ratingFrom(Core.gameScore(own), eloOf(color));
+      grFix = Math.min(3000, gr + Math.max(0, Core.ratingFrom(Core.gameScore(fixed), eloOf(color)) - base));
     }
     // ratings by area (Opening, Tactics, Strategy, Endgame), yours and your opponent's
     const arOf = c => { const a = Core.areaRatings(game.fens, positions, res, c, eloOf(c)), o = {}; for (const k in a) o[k] = a[k].r; return o; };

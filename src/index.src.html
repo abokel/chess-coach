@@ -1104,9 +1104,9 @@ function renderSummary() {
   const cc = S.meta && S.meta.cc;
   const box = (c, a) => {
     const theirs = cc && cc[c === 'w' ? 'white' : 'black'];
-    const gr = a != null ? Core.gameRating(S.res, c, +(c === 'w' ? h.WhiteElo : h.BlackElo) || 0) : null;
+    const gr = a != null ? Core.gameRating(S.res, c, +(c === 'w' ? h.WhiteElo : h.BlackElo) || 0, theirs) : null;
     return `<div><b>${a != null ? a.toFixed(1) : '…'}</b><span>${esc(c === 'w' ? (h.White || 'White') : (h.Black || 'Black'))} accuracy${theirs != null ? ` · chess.com: ${(+theirs).toFixed(1)}` : ''}</span>`
-      + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, made to follow chess.com's Game Rating: it starts from the player's rating and goes up or down with the quality of the moves, counting big errors and the moves played while the game was still open the most. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : ''}</span>` : '') + '</div>';
+      + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, made to follow chess.com's Game Rating: it starts from the player's rating and goes up or down with the quality of the moves, counting big errors and the moves played while the game was still open the most. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : theirs != null ? ' <span class="small">from chess.com\'s accuracy</span>' : ''}</span>` : '') + '</div>';
   };
   $('accs').innerHTML = box('w', aw) + box('b', ab);
   // ratings by area (Core.areaRatings), once the analysis is complete

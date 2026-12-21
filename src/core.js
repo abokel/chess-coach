@@ -317,22 +317,28 @@ const Core = (() => {
   const dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 
   // Estimated rating for how a game was played (100 to 3000, rounded to 10), fitted to chess.com's Game
-  // Rating. Engine accuracy alone barely separates levels (stronger players face stronger opponents: the
-  // median score of equal-rated chess.com rapid games goes only from 46 at 500 to 54 at 2000), so, like
-  // chess.com, it starts from the player's rating: rating + 140 + 31.7 per point of score above the typical
-  // score at that rating. The score weights moves by how open the game still was (4p(1-p) of the win chance
-  // before the move) and mixes in the harmonic mean, so one big error counts heavily and moves in a decided
-  // game count little (lichess's accuracy works the same way). Fitted on 8 chess.com Game Ratings of
-  // ~480-rated rapid games (correlation 0.72); the typical score per rating comes from 260 chess.com rapid
-  // player-games from 450 to 2700 analyzed at depth 14. Without a rating, 1200 is assumed.
-  const GR_K = 31.7, GR_OFF = 140, GR_CTX = 1200;
-  const TYP_PTS = [[400, 46], [1000, 47.5], [1500, 51], [2000, 54], [2300, 58], [2450, 63], [2650, 77]];
-  function typicalScore(R) {
-    const P = TYP_PTS;
-    if (R <= P[0][0]) return P[0][1];
-    for (let i = 1; i < P.length; i++) if (R <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return y0 + (y1 - y0) * (R - x0) / (x1 - x0); }
+  // Rating. Accuracy alone barely separates levels (stronger players face stronger opponents: the median
+  // score of equal-rated chess.com rapid games goes only from 46 at 500 to 54 at 2000), so, like chess.com,
+  // it starts from the player's rating in that game.
+  // 1. When chess.com reviewed the game (its API then gives its own accuracy), from that accuracy:
+  //    rating + 360 + 30.1 per point above the typical chess.com accuracy at that rating (CC_TYP, from 2500
+  //    public chess.com rapid player-games). Held-out error 80 on the owner's normal games.
+  // 2. Otherwise from our own score: rating + 270 + 27.8 per point above the typical score (TYP_PTS, from
+  //    260 chess.com rapid player-games from 450 to 2700 analyzed at depth 14). Held-out error 127.
+  // The score weights moves by how open the game still was (4p(1-p) of the win chance before the move) and
+  // mixes in the harmonic mean, so one big error counts heavily and moves in a decided game little.
+  // Both fitted on 7 chess.com Game Ratings of ~480-rated rapid games; an 8th, where the queen was lost on
+  // move 6 and chess.com gave 100, fits neither and was left out. Without a rating, 1200 is assumed.
+  const GR_K = 27.8, GR_OFF = 270, GR_CTX = 1200, CC_K = 30.1, CC_OFF = 360;
+  const CC_TYP = [[500, 71.5], [1100, 74], [1500, 77], [1900, 80], [2300, 82.5], [2500, 84.2], [2800, 86]];
+  const interp = (P, x) => {
+    if (x <= P[0][0]) return P[0][1];
+    for (let i = 1; i < P.length; i++) if (x <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
     return P[P.length - 1][1];
-  }
+  };
+  const clampR = v => Math.max(100, Math.min(3000, Math.round(v / 10) * 10));
+  const TYP_PTS = [[400, 46], [1000, 47.5], [1500, 51], [2000, 54], [2300, 58], [2450, 63], [2650, 77]];
+  const typicalScore = R => interp(TYP_PTS, R);
   // moves: classifyGame results ({acc, before}) of one side. 0-100, or null without moves.
   function gameScore(moves) {
     if (!moves.length) return null;
@@ -346,10 +352,18 @@ const Core = (() => {
   function ratingFrom(score, ctx) {
     if (score == null || !isFinite(score)) return null;
     const R = +ctx > 0 ? +ctx : GR_CTX;
-    return Math.max(100, Math.min(3000, Math.round((R + GR_OFF + GR_K * (score - typicalScore(R))) / 10) * 10));
+    return clampR(R + GR_OFF + GR_K * (score - typicalScore(R)));
   }
-  // A side's game rating, or null with fewer than 5 moves of its own outside the book (and not forced).
-  function gameRating(results, c, ctx) {
+  // rating from chess.com's own accuracy for the game
+  function ratingFromCc(acc, ctx) {
+    if (acc == null || !isFinite(acc)) return null;
+    const R = +ctx > 0 ? +ctx : GR_CTX;
+    return clampR(R + CC_OFF + CC_K * (acc - interp(CC_TYP, R)));
+  }
+  // A side's game rating: from chess.com's accuracy when given (ccAcc), else from our score, or null with
+  // fewer than 5 moves of its own outside the book (and not forced).
+  function gameRating(results, c, ctx, ccAcc) {
+    if (ccAcc != null && isFinite(+ccAcc) && +ccAcc > 0) return ratingFromCc(+ccAcc, ctx);
     const own = results.filter(r => r.color === c);
     if (own.filter(r => r.cls !== 'book' && !r.forced).length < 5) return null;
     return ratingFrom(gameScore(own), ctx);
@@ -467,7 +481,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, gameScore, ratingFrom, typicalScore, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, gameScore, ratingFrom, ratingFromCc, typicalScore, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
