@@ -108,5 +108,21 @@ check(sa.tradeAhead === null || sa.tradeAhead.ahead < sa.tradeAhead.level * 1.15
 const one = Profile.style(Array.from({ length: 8 }, (_, k) => ({ ...fakeSty({ ...base0, qtr: k === 0 ? 1 : 0 }, base0), id: 'q' + k })));
 check(Math.abs(one.spectra[2].v - 50) <= 8, `style: one queen trade barely moves the Trades bar (${one.spectra[2].v})`);
 
+// estimated game ratings and the target
+check(Core.ratingFor(70) === 1380 && Core.ratingFor(10) === 100 && Core.ratingFor(100) === 3000, 'game rating: 70% = 1380, clamped to 100..3000');
+check(Core.ratingFor(80) > Core.ratingFor(75) && Math.abs(Core.accuracyFor(Core.ratingFor(77)) - 77) < 0.3, 'game rating rises with accuracy and inverts');
+check(black.gr != null && black.gr >= 100 && black.gr <= 3000 && white.ogr === black.gr, `summaries carry both players' game ratings (${black.gr} / ${black.ogr})`);
+check(black.grFix >= black.gr, 'fixing the worst move never lowers the rating');
+const mk = (gr, k) => ({ ...black, id: 'r' + k, ts: k, gr, ogr: 1400, grFix: gr + 120, oppElo: '1400', elo: '1350' });
+const st1 = Profile.strength([1100, 1200, 1250, 1300, 1350, 1400, 1450, 1500, 1600, 1700, 1800, 1300].map(mk));
+check(st1.level === 1400 && st1.p75 === 1600 && st1.target >= st1.level + 50 && st1.target <= st1.level + 500 && st1.target % 50 === 0,
+  `strength: typical ${st1.level}, good games ${st1.p75}, target ${st1.target}`);
+const st2 = Profile.strength([1100, 1200, 1250].map(mk));
+check(st2.level === 1200 && st2.target === undefined, 'strength: a level from 3 games, a target only from 10');
+const st3 = Profile.strength(Array.from({ length: 12 }, (_, k) => ({ ...mk(1000, k), elo: '1800' })));
+check(st3.target === 1900 && st3.offScale, `strength: a rating far above the game ratings gets a target just above it (${st3.target})`);
+const st4 = Profile.strength(Array.from({ length: 12 }, (_, k) => ({ ...mk(1000, k), elo: '1000', grFix: 2500 })));
+check(st4.target <= 1500 && !st4.offScale, `strength: the target stays within 500 of how you play (${st4.target})`);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

@@ -188,6 +188,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .accs div{background:var(--panel2);border-radius:10px;padding:10px 12px}
 .accs b{display:block;font:800 34px/1.1 Archivo,sans-serif}
 .accs span{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.accs .grt{display:block;margin-top:6px;color:var(--ink)}.accs .grt b{display:inline;font:700 17px/1 Archivo,sans-serif}
 .counts{width:100%;border-collapse:collapse;font-size:15px}
 .counts td{padding:4px 6px;border-top:1px solid var(--line)}
 .counts td:first-child,.counts td:last-child{width:3.5em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
@@ -260,6 +261,16 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .sthero .kick{font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
 .sthero h2{font:800 30px/1.1 Archivo,sans-serif;margin:2px 0 6px}
 .sthero ul{margin:10px 0 0;padding-left:20px}.sthero li{margin:4px 0}
+.pchart{position:relative;height:120px;margin:18px 8px 34px;border-bottom:1px solid var(--line)}
+.pchart .ph{position:absolute;inset:0 0 0 0}
+.pchart .ph i{position:absolute;bottom:0;background:light-dark(#d9d5cb,#4a4741);border-radius:3px 3px 0 0;border-left:1px solid var(--panel)}
+.pchart .pm{position:absolute;bottom:-30px;transform:translateX(-50%);font-size:12px;color:var(--mute);text-align:center;white-space:nowrap;line-height:1.1}
+.pchart .pm b{display:block;font-size:14px;color:var(--ink)}
+.pchart .pm::before{content:'';position:absolute;left:50%;bottom:30px;height:120px;border-left:2px solid currentColor}
+.pchart .pm.lv{color:#9a968e}.pchart .pm.nw{color:#3b78c4}.pchart .pm.tg{color:var(--acc)}
+.pchart .pm.nw{bottom:auto;top:-18px}.pchart .pm.nw::before{bottom:auto;top:16px}
+.ptl{font-size:16px;margin:16px 0 4px}
+.ptips{margin:6px 0 0;padding-left:20px}.ptips li{margin:5px 0}
 .spec{margin:4px 0 18px}
 .spec .sl{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);font-weight:600}
 .spec .sl .on{color:var(--ink)}
@@ -458,7 +469,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .ts3 div{background:var(--panel2);border-radius:10px;padding:10px 12px}
 .ts3 b{display:block;font:800 26px/1.1 Archivo,sans-serif}
 .ts3 span{font-size:13px;color:var(--mute)}
-.cstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media(max-width:560px){.cstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cstats div{background:var(--panel2);border-radius:10px;padding:10px 12px}
 .cstats b{display:block;font:800 26px/1.15 Archivo,sans-serif;font-variant-numeric:tabular-nums}
@@ -674,6 +685,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
     <div class="rpanel" id="rp-style" hidden>
       <div class="sthero" id="sth"></div>
+      <div class="card" id="stpot"></div>
       <div class="grid2">
         <div class="card"><div class="phead"><h2>Your style</h2><span class="small">compared with your opponents</span></div><div id="stspec"></div></div>
         <div class="card"><div class="phead"><h2>What works for you</h2><span class="small">your score</span></div><div id="stworks"></div></div>
@@ -1084,7 +1096,9 @@ function renderSummary() {
   const cc = S.meta && S.meta.cc;
   const box = (c, a) => {
     const theirs = cc && cc[c === 'w' ? 'white' : 'black'];
-    return `<div><b>${a != null ? a.toFixed(1) : '…'}</b><span>${esc(c === 'w' ? (h.White || 'White') : (h.Black || 'Black'))} accuracy${theirs != null ? ` · chess.com: ${(+theirs).toFixed(1)}` : ''}</span></div>`;
+    const gr = a != null ? Core.gameRating(S.res, c) : null;
+    return `<div><b>${a != null ? a.toFixed(1) : '…'}</b><span>${esc(c === 'w' ? (h.White || 'White') : (h.Black || 'Black'))} accuracy${theirs != null ? ` · chess.com: ${(+theirs).toFixed(1)}` : ''}</span>`
+      + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, from the accuracy. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : ''}</span>` : '') + '</div>';
   };
   $('accs').innerHTML = box('w', aw) + box('b', ab);
   const op = Core.openingOf(g.fens) || h.Opening;
@@ -1909,8 +1923,10 @@ function renderReport() {
   buildPools();
   $('rcoach').innerHTML = Profile.coach(s).map(([t, tone]) => (tone ? `<span class="${tone}">${esc(t)}</span>` : esc(t))).join('');
   const r = s.rec;
-  $('cstats').innerHTML = [[s.games, 'games analyzed'], [pct(s.acc) + '%', 'average accuracy'], [`${r.win}-${r.draw}-${r.loss}`, 'wins, draws, losses'], [(s.counts.blunder / s.games).toFixed(1), 'blunders a game']]
-    .map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join('');
+  const P = s.strength || {};
+  $('cstats').innerHTML = [[s.games, 'games analyzed'], [pct(s.acc) + '%', 'average accuracy'], [`${r.win}-${r.draw}-${r.loss}`, 'wins, draws, losses'], [(s.counts.blunder / s.games).toFixed(1), 'blunders a game'],
+    [P.level ?? '–', 'you typically play like'], [P.target ?? '–', P.target ? 'your target rating' : 'target needs 10 games']]
+    .map(([v, t], k) => k >= 4 ? `<div><b>${v}</b><span>${t}${k === 5 && P.target ? ' · <button class="lm" data-rt="style">why?</button>' : ''}</span></div>` : `<div><b>${v}</b><span>${t}</span></div>`).join('');
   renderSession(); renderTabs();
   renderOverview(s); renderHighlights(); renderOpenings(s); renderTactics(s); renderEndgames(s); renderConversion(s); renderClock(s); renderHabits(s); renderStyle(s);
   renderReportGames();
@@ -2359,8 +2375,40 @@ const STYLE_WORDS = {
   sharp: ['sharper', 'quieter', 'How often your opponents face a position where only one move holds, compared with you.'],
   tempo: ['slower', 'faster', 'Time per move, book moves left out.'],
 };
+// ---- your potential: estimated game ratings and a target (Profile.strength)
+function renderPotential(s) {
+  const P = s.strength;
+  if (!P || P.level == null) { $('stpot').innerHTML = '<h2>Your potential</h2><p class="note">Needs 3 or more analyzed games with at least 8 moves of your own.</p>'; return; }
+  const span = [Math.max(100, Math.min(P.p25 ?? P.level, P.now ? P.now.elo : 9999, P.level) - 200), Math.min(3000, Math.max(P.p75 ?? P.level, P.target ?? 0, P.now ? P.now.elo : 0) + 200)];
+  const X = v => ((v - span[0]) / (span[1] - span[0]) * 100).toFixed(1) + '%';
+  const hmax = Math.max(...Object.values(P.hist));
+  const bars = Object.entries(P.hist).filter(([b]) => +b + 100 > span[0] && +b < span[1])
+    .map(([b, n]) => `<i style="left:${X(Math.max(span[0], +b))};width:calc(${X(Math.min(span[1], +b + 100))} - ${X(Math.max(span[0], +b))});height:${(n / hmax * 100).toFixed(0)}%" title="${b} to ${+b + 99}: ${n} game${n === 1 ? '' : 's'}"></i>`).join('');
+  const mark = (v, cls, label) => v == null ? '' : `<span class="pm ${cls}" style="left:${X(v)}"><b>${v}</b>${label}</span>`;
+  let h = `<div class="phead"><h2>Your potential</h2><span class="small">estimated rating for how you played each game</span></div>
+    <div class="tiles t4">${tile('You typically play like', `${P.n} games`, P.level, '', 'the middle of your game ratings')}`
+    + tile('Your good games', 'top quarter', P.p75 ?? '–', 'good', P.p75 ? `a quarter of your games are ${P.p75} or better` : 'needs 10 games')
+    + tile('Your rating now', P.now ? 'latest game' : '', P.now ? P.now.elo : '–', '', P.now ? 'from your games' : 'no ratings in your games')
+    + tile('Target', P.target ? 'with your style' : '', P.target ?? '–', P.target ? 'good' : '', P.target ? `${P.target - P.level >= 0 ? '+' : ''}${P.target - P.level} on how you play now` : 'needs 10 games') + '</div>';
+  h += `<div class="pchart"><div class="ph">${bars}</div>${mark(P.level, 'lv', 'typical')}${mark(P.now && P.now.elo, 'nw', 'rating now')}${mark(P.target, 'tg', 'target')}</div>`;
+  if (P.target) {
+    const parts = [[`Your good games (top quarter)`, P.p75], [`Your games with your worst move fixed`, P.fix], P.best ? [`Your best conditions: ${P.best.name}`, P.best.gr] : null].filter(Boolean);
+    h += `<h3 class="ptl">How the target is set</h3><p class="small">The average of these three, kept between 50 and 500 above how you typically play and above your current rating:</p>`
+      + parts.map(([n, v]) => hbar(esc(n), [[(v - span[0]) / (span[1] - span[0]), 'var(--acc)']], v)).join('');
+    const tips = [];
+    tips.push(`Play at ${P.target} consistently: that is about ${P.accTarget.toFixed(0)}% accuracy a game; your typical game is about ${P.accNow.toFixed(0)}% now.`);
+    if (P.blunders.atTarget != null) tips.push(`In your ${P.blunders.nAt} games rated ${P.target} or higher you blundered ${P.blunders.atTarget.toFixed(1)} times a game, against ${P.blunders.all.toFixed(1)} overall. Fewer blunders is the quickest way there: check every capture and check before you move.`);
+    if (P.fix - P.level >= 80) tips.push(`Your single worst move costs you about ${P.fix - P.level} rating points a game. The trainer drills exactly those positions.`);
+    if (P.best && P.conds.length) { const worst = P.conds.slice().sort((a, b) => a.gr - b.gr)[0]; if (P.best.gr - worst.gr >= 100) tips.push(`You play at ${P.best.gr} in ${P.best.name} and ${worst.gr} in ${worst.name}. Steer toward the positions you play best.`); }
+    h += `<h3 class="ptl">Getting there</h3><ul class="ptips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+  }
+  if (P.offScale) h += `<p class="note"><b>Your rating is well above your game ratings.</b> That usually means fast games, where everyone's accuracy is lower; the target is set just above your rating instead.</p>`;
+  h += `<p class="note">Game ratings come from accuracy, on a chess.com rapid scale (70% accuracy is about 1380). One game says little, which is why the target uses many.${P.opp ? ` Check on your own games: your opponents' game ratings average ${P.opp.gr}, their real ratings ${P.opp.elo}.` : ''} Fast games give lower accuracy, so filter the report by time control for the fairest figure.</p>`;
+  $('stpot').innerHTML = h;
+}
 const STYLE_FIG = { chk: 'Checks', cap: 'Captures', kz: 'Attacks on the king', storm: 'Pawn storm moves', adv: 'Pieces into their half', ret: 'Retreats', sac: 'Sacrifices', tr: 'Exchanges you start', qtr: 'Queen trades' };
 function renderStyle(s) {
+  renderPotential(s);
   const st = s.style;
   if (!st || !st.spectra) {
     $('sth').innerHTML = `<div class="sico">${ICON.style}</div><div><div class="kick">Your playing style</div><h2>Not enough games yet</h2><p class="small">The style analysis compares your moves with your opponents' in level positions. It needs at least 5 games and 100 such moves for each side (now ${st ? st.n : 0} games, ${st ? st.moves : 0} of your moves). Add more games to the report.</p></div>`;
@@ -2829,7 +2877,7 @@ function renderReportGames() {
   const all = [...R.games.values()].map(g => g.sum).filter(Boolean).sort((a, b) => (a.date < b.date ? 1 : -1));
   const list = q ? all.filter(g => [g.opp, g.opening, g.result, g.date, g.tc].join(' ').toLowerCase().includes(q)) : all;
   const shown = list.slice(0, 100);
-  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button></td></tr>`).join('');
+  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n">${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button></td></tr>`).join('');
   $('rgnote').textContent = list.length > 100 ? `Showing 100 of ${list.length}. Filter to find others.` : '';
 }
 function drawTrend() {

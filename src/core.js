@@ -299,6 +299,31 @@ const Core = (() => {
     return res;
   }
 
+  // Estimated rating for how a game was played, from the game accuracy (100 to 3000). The curve passes
+  // through 70% = 1380, the median accuracy and median chess.com rapid rating of 160 rated player-games
+  // analyzed at depth 14, and runs from 35% (100) to 97% (3000). One game is a noisy measure; medians over
+  // many games track the real rating closely (on those games: estimated 1368 vs actual 1361).
+  const RATING_PTS = [[35, 100], [50, 550], [60, 950], [70, 1380], [80, 1850], [88, 2300], [93, 2650], [97, 3000]];
+  function ratingFor(acc) {
+    if (acc == null || !isFinite(acc)) return null;
+    const P = RATING_PTS;
+    if (acc <= P[0][0]) return P[0][1];
+    for (let i = 1; i < P.length; i++) if (acc <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return Math.round((y0 + (y1 - y0) * (acc - x0) / (x1 - x0)) / 10) * 10; }
+    return P[P.length - 1][1];
+  }
+  function accuracyFor(rating) {
+    const P = RATING_PTS;
+    if (rating <= P[0][1]) return P[0][0];
+    for (let i = 1; i < P.length; i++) if (rating <= P[i][1]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return x0 + (x1 - x0) * (rating - y0) / (y1 - y0); }
+    return P[P.length - 1][0];
+  }
+  // A side's game rating, or null with fewer than 8 moves of its own outside the book (and not forced).
+  function gameRating(results, c) {
+    const own = results.filter(r => r.color === c);
+    if (own.filter(r => r.cls !== 'book' && !r.forced).length < 8) return null;
+    return ratingFor(own.reduce((t, r) => t + r.acc, 0) / own.length);
+  }
+
   // ---------- UCI ----------
   function parseInfo(line) {
     if (!line.startsWith('info ') || line.indexOf(' pv ') < 0 || line.indexOf(' score ') < 0) return null;
@@ -362,7 +387,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

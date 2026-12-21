@@ -116,6 +116,13 @@ const Profile = (() => {
     const term = h.Termination || '';
     const ts = meta.ts || (Date.parse((h.UTCDate || h.Date || '').replace(/\./g, '-') + 'T' + (h.UTCTime || '12:00:00') + 'Z') || 0);
     const acc = Core.gameAccuracy(positions, res)[color];
+    // estimated game ratings, and yours if your single worst move had been an ordinary one (your median move)
+    const gr = Core.gameRating(res, color), ogr = Core.gameRating(res, color === 'w' ? 'b' : 'w');
+    let grFix = null;
+    if (gr != null) {
+      const own = res.filter(r => r.color === color), accs = own.map(r => r.acc).sort((a, b) => a - b);
+      grFix = Core.ratingFor(acc + (accs[accs.length >> 1] - accs[0]) / own.length);
+    }
     const name = (Core.openingOf && Core.openingOf(game.fens)) || openingName(h, game.moves);
     const cc = meta.cc && meta.cc[color === 'w' ? 'white' : 'black'];
     return {
@@ -129,6 +136,7 @@ const Profile = (() => {
       onTime: /time|timeout/i.test(term) && !/insufficient/i.test(term) ? result : null,
       tt: clk && base ? moves.some(m => m.low) : null,
       sty: styleOf(game, positions, res, color, clk, base, inc),
+      gr, ogr, grFix,
     };
   }
 
@@ -503,6 +511,58 @@ const Profile = (() => {
       perGame: k => counts[k] / Math.max(1, g.length) };
     out.skills = skills(out);
     out.style = style(g);
+    out.strength = strength(g, out.style);
+    return out;
+  }
+
+  // Playing strength from the estimated game ratings: your typical level (median), your good games (top
+  // quarter), and a target you can reach with the way you already play: the average of your good-game level,
+  // your level in the games that suit your style best, and your level with your worst move of each game
+  // fixed. It stays between 50 and 500 above your typical level (and above your current rating).
+  function strength(g, st) {
+    const gs = g.filter(x => x.gr != null);
+    const med = a => { const v = a.filter(x => x != null).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+    const pct = (a, q) => { const v = a.slice().sort((p, r) => p - r); return v[Math.min(v.length - 1, Math.floor(v.length * q))]; };
+    const r50 = v => Math.round(v / 50) * 50;
+    const out = { n: gs.length };
+    if (gs.length < 3) return out;
+    const grs = gs.map(x => x.gr);
+    out.level = med(grs);
+    const dated = g.filter(x => +x.elo > 0).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    out.now = dated.length ? { elo: +dated[dated.length - 1].elo, tc: dated[dated.length - 1].tc } : null;
+    out.hist = {};
+    grs.forEach(v => { const b = Math.min(2900, Math.floor(v / 100) * 100); out.hist[b] = (out.hist[b] || 0) + 1; });
+    const op = gs.filter(x => x.ogr != null && +x.oppElo > 0);
+    out.opp = op.length >= 10 ? { gr: med(op.map(x => x.ogr)), elo: med(op.map(x => +x.oppElo)), n: op.length } : null;
+    if (gs.length < 10) return out;
+    out.p25 = pct(grs, 0.25); out.p75 = pct(grs, 0.75);
+    out.fix = med(gs.map(x => x.grFix));
+    // your style's best conditions: the halves of your games by aggression and by sharpness (as in Style)
+    const aggrOf = S => (S.chk + S.kz + S.storm + S.adv) / Math.max(1, S.n);
+    const halves = (key, hiName, loName) => {
+      const a = gs.filter(x => x.sty && x.sty.u.n >= 10 && x.sty.o.n >= 10).map(x => ({ x, v: key(x) })).filter(e => e.v != null).sort((p, q) => p.v - q.v);
+      if (a.length < 10) return [];
+      const h = a.length >> 1;
+      return [{ name: loName, gr: med(a.slice(0, h).map(e => e.x.gr)), n: h }, { name: hiName, gr: med(a.slice(a.length - h).map(e => e.x.gr)), n: h }];
+    };
+    out.conds = [
+      ...halves(x => aggrOf(x.sty.u) - aggrOf(x.sty.o), 'your attacking games', 'your quieter games'),
+      ...halves(x => { const s = x.sty; const n = s.u.sharpN + s.o.sharpN; return n >= 20 ? (s.u.sharp + s.o.sharp) / n : null; }, 'sharp games', 'calm games'),
+    ];
+    const best = out.conds.slice().sort((a, b) => b.gr - a.gr)[0] || null;
+    out.best = best;
+    const base = Math.max(out.level, out.now ? out.now.elo : 0);
+    let t = r50((out.p75 + out.fix + (best ? best.gr : out.p75)) / 3);
+    t = Math.max(t, r50(out.level + 50), r50(base + 50));
+    t = Math.min(t, r50(out.level + 500), 3000);
+    // your real rating is well above how your games rate (fast games run at lower accuracy): aim a bit above it
+    if (out.now && t < out.now.elo + 50) { t = Math.min(3000, r50(out.now.elo + 100)); out.offScale = true; }
+    out.target = Math.max(100, t);
+    out.accNow = Core.accuracyFor(out.level);
+    out.accTarget = Core.accuracyFor(out.target);
+    const at = gs.filter(x => x.gr >= out.target);
+    const bpg = a => a.length ? a.reduce((s2, x) => s2 + x.moves.filter(m => m.cls === 'blunder').length, 0) / a.length : null;
+    out.blunders = { all: bpg(gs), atTarget: at.length >= 3 ? bpg(at) : null, nAt: at.length };
     return out;
   }
 
@@ -634,6 +694,6 @@ const Profile = (() => {
     return out;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, progress, takeaways, skills, coach, SKILL };
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, progress, takeaways, skills, coach, SKILL };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;

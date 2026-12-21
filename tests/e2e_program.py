@@ -70,6 +70,7 @@ async def run(url):
         await pg.locator("#glist button").nth(0).click()
         await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done') || document.querySelector('#status .err')", timeout=600000)
         check((await pg.inner_text("#status")).startswith("Done"), "single game analyzed")
+        check("Game rating" in await pg.inner_text("#accs"), "review shows each player's game rating")
         await pg.click("#t-report"); await pg.select_option("#ngames", "50"); await pg.select_option("#rdepth", "10")
         await pg.click("#rgo")
         await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done') || document.querySelector('#rstatus .err')", timeout=1800000)
@@ -78,6 +79,9 @@ async def run(url):
             await pg.click(f'[data-rt="{tab}"]'); await pg.wait_for_timeout(150)
             check(await pg.locator(f"#rp-{tab}").is_visible(), f"report tab '{tab}' shows")
         await pg.click('[data-rt="style"]'); await pg.wait_for_timeout(150)
+        pot = await pg.inner_text("#stpot")
+        check("You typically play like" in pot and "How the target is set" in pot and await pg.locator("#stpot .pchart .pm").count() >= 2, "style tab: your potential, with a target")
+        check("you typically play like" in (await pg.inner_text("#cstats")).lower(), "key stats show the typical game rating and the target")
         sth = await pg.inner_text("#sth")
         check(await pg.locator("#stspec .spec").count() == 5 and await pg.locator("#stnums tr").count() >= 10 and "Not enough" not in sth,
               "style tab: archetype, 5 spectra and the numbers (" + sth.split("\n")[1][:40] + ")")
