@@ -109,14 +109,19 @@ const Profile = (() => {
     const ts = meta.ts || (Date.parse((h.UTCDate || h.Date || '').replace(/\./g, '-') + 'T' + (h.UTCTime || '12:00:00') + 'Z') || 0);
     const acc = Core.gameAccuracy(positions, res)[color];
     // estimated game ratings, and yours if your single worst move had been an ordinary one (your median move)
-    const gr = Core.gameRating(res, color), ogr = Core.gameRating(res, color === 'w' ? 'b' : 'w');
+    // (each from that player's rating in this game, as chess.com does)
+    const eloOf = c => +(c === 'w' ? h.WhiteElo : h.BlackElo) || 0;
+    const oc = color === 'w' ? 'b' : 'w';
+    const gr = Core.gameRating(res, color, eloOf(color)), ogr = Core.gameRating(res, oc, eloOf(oc));
     let grFix = null;
     if (gr != null) {
-      const own = res.filter(r => r.color === color), accs = own.map(r => r.acc).sort((a, b) => a - b);
-      grFix = Core.ratingFor(acc + (accs[accs.length >> 1] - accs[0]) / own.length);
+      const own = res.filter(r => r.color === color).map(r => ({ ...r }));
+      const accs = own.map(r => r.acc).sort((a, b) => a - b), worst = own.reduce((w, r) => (r.acc < w.acc ? r : w), own[0]);
+      worst.acc = Math.max(worst.acc, accs[accs.length >> 1]);
+      grFix = Math.max(gr, Core.ratingFrom(Core.gameScore(own), eloOf(color)));
     }
     // ratings by area (Opening, Tactics, Strategy, Endgame), yours and your opponent's
-    const arOf = c => { const a = Core.areaRatings(game.fens, positions, res, c), o = {}; for (const k in a) o[k] = a[k].r; return o; };
+    const arOf = c => { const a = Core.areaRatings(game.fens, positions, res, c, eloOf(c)), o = {}; for (const k in a) o[k] = a[k].r; return o; };
     const ar = arOf(color), oar = arOf(color === 'w' ? 'b' : 'w');
     const name = (Core.openingOf && Core.openingOf(game.fens)) || openingName(h, game.moves);
     const cc = meta.cc && meta.cc[color === 'w' ? 'white' : 'black'];
@@ -554,8 +559,10 @@ const Profile = (() => {
     // your real rating is well above how your games rate (fast games run at lower accuracy): aim a bit above it
     if (out.now && t < out.now.elo + 50) { t = Math.min(3000, r50(out.now.elo + 100)); out.offScale = true; }
     out.target = Math.max(100, t);
-    out.accNow = Core.accuracyFor(out.level);
-    out.accTarget = Core.accuracyFor(out.target);
+    // accuracy in your typical games, and in your games rated at the target or higher (3+ games)
+    const accNear = a => a.length >= 3 ? med(a.map(x => x.acc)) : null;
+    out.accNow = accNear(gs.filter(x => Math.abs(x.gr - out.level) <= 150)) ?? med(gs.map(x => x.acc));
+    out.accTarget = accNear(gs.filter(x => x.gr >= out.target));
     const at = gs.filter(x => x.gr >= out.target);
     const bpg = a => a.length ? a.reduce((s2, x) => s2 + x.moves.filter(m => m.cls === 'blunder').length, 0) / a.length : null;
     out.blunders = { all: bpg(gs), atTarget: at.length >= 3 ? bpg(at) : null, nAt: at.length };

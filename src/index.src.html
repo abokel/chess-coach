@@ -1104,16 +1104,16 @@ function renderSummary() {
   const cc = S.meta && S.meta.cc;
   const box = (c, a) => {
     const theirs = cc && cc[c === 'w' ? 'white' : 'black'];
-    const gr = a != null ? Core.gameRating(S.res, c) : null;
+    const gr = a != null ? Core.gameRating(S.res, c, +(c === 'w' ? h.WhiteElo : h.BlackElo) || 0) : null;
     return `<div><b>${a != null ? a.toFixed(1) : '…'}</b><span>${esc(c === 'w' ? (h.White || 'White') : (h.Black || 'Black'))} accuracy${theirs != null ? ` · chess.com: ${(+theirs).toFixed(1)}` : ''}</span>`
-      + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, from the accuracy. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : ''}</span>` : '') + '</div>';
+      + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, made to follow chess.com's Game Rating: it starts from the player's rating and goes up or down with the quality of the moves, counting big errors and the moves played while the game was still open the most. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : ''}</span>` : '') + '</div>';
   };
   $('accs').innerHTML = box('w', aw) + box('b', ab);
   // ratings by area (Core.areaRatings), once the analysis is complete
   const at = $('areat');
   at.hidden = aw == null || ab == null;
   if (!at.hidden) {
-    const A = { w: Core.areaRatings(g.fens, S.pos, S.res, 'w'), b: Core.areaRatings(g.fens, S.pos, S.res, 'b') };
+    const A = { w: Core.areaRatings(g.fens, S.pos, S.res, 'w', +h.WhiteElo || 0), b: Core.areaRatings(g.fens, S.pos, S.res, 'b', +h.BlackElo || 0) };
     const cell = (c, k) => { const a = A[c][k]; return a.r != null ? `<td title="${a.n} move${a.n === 1 ? '' : 's'}, ${a.acc.toFixed(1)}% accuracy">${a.r}</td>` : `<td class="lo" title="${a.n ? `only ${a.n} move${a.n === 1 ? '' : 's'}` : 'no moves'} in this area">–</td>`; };
     at.innerHTML = `<tr><th colspan="3" title="Estimated rating for each kind of move in this game. Opening: moves 1-12. Tactics: moments where one move matters (only one good move, a mate, an error to punish, or a piece left hanging). Strategy: the other middlegame moves. Endgame: few pieces left.">Rating by area</th></tr>`
       + Core.AREAS.map(k => `<tr>${cell('w', k)}<td><span class="lab">${Core.AREA_NAME[k]}</span></td>${cell('b', k)}</tr>`).join('');
@@ -2446,7 +2446,7 @@ function renderPotential(s) {
     h += `<h3 class="ptl">How the target is set</h3><p class="small">The average of these three, kept between 50 and 500 above how you typically play and above your current rating:</p>`
       + parts.map(([n, v]) => hbar(esc(n), [[(v - span[0]) / (span[1] - span[0]), 'var(--acc)']], v)).join('');
     const tips = [];
-    tips.push(`Play at ${P.target} consistently: that is about ${P.accTarget.toFixed(0)}% accuracy a game; your typical game is about ${P.accNow.toFixed(0)}% now.`);
+    if (P.accTarget != null && P.accNow != null) tips.push(`In your games rated ${P.target} or higher your accuracy was about ${P.accTarget.toFixed(0)}%; in your typical games it is about ${P.accNow.toFixed(0)}%.`);
     if (P.blunders.atTarget != null) tips.push(`In your ${P.blunders.nAt} games rated ${P.target} or higher you blundered ${P.blunders.atTarget.toFixed(1)} times a game, against ${P.blunders.all.toFixed(1)} overall. Fewer blunders is the quickest way there: check every capture and check before you move.`);
     const AW = s.areas && s.areas.weak && s.areas.list.find(a => a.k === s.areas.weak);
     if (AW) tips.push(`Your weakest area is ${AW.name.toLowerCase()} (${AW.r}, against ${P.level} overall). Raising it to your level is the most direct gain: see Rating by area on the Overview.`);
@@ -2455,7 +2455,7 @@ function renderPotential(s) {
     h += `<h3 class="ptl">Getting there</h3><ul class="ptips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
   }
   if (P.offScale) h += `<p class="note"><b>Your rating is well above your game ratings.</b> That usually means fast games, where everyone's accuracy is lower; the target is set just above your rating instead.</p>`;
-  h += `<p class="note">Game ratings come from accuracy, on a chess.com rapid scale (70% accuracy is about 1380). One game says little, which is why the target uses many.${P.opp ? ` Check on your own games: your opponents' game ratings average ${P.opp.gr}, their real ratings ${P.opp.elo}.` : ''} Fast games give lower accuracy, so filter the report by time control for the fairest figure.</p>`;
+  h += `<p class="note">Game ratings follow chess.com's Game Rating: they start from your rating in that game and move with the quality of your moves, counting big errors and the moves played while the game was still open the most. One game says little, which is why the target uses many.${P.opp ? ` Your opponents' game ratings have a middle value of ${P.opp.gr}, their real ratings ${P.opp.elo}.` : ''}</p>`;
   $('stpot').innerHTML = h;
 }
 const STYLE_FIG = { chk: 'Checks', cap: 'Captures', kz: 'Attacks on the king', storm: 'Pawn storm moves', adv: 'Pieces into their half', ret: 'Retreats', sac: 'Sacrifices', tr: 'Exchanges you start', qtr: 'Queen trades' };

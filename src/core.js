@@ -316,29 +316,43 @@ const Core = (() => {
   function etDay(ts = Date.now()) { const p = etParts(ts); return Math.round(Date.UTC(p.y, p.m - 1, p.d) / 864e5); }
   const dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 
-  // Estimated rating for how a game was played, from the game accuracy (100 to 3000). The curve passes
-  // through 70% = 1380, the median accuracy and median chess.com rapid rating of 160 rated player-games
-  // analyzed at depth 14, and runs from 35% (100) to 97% (3000). One game is a noisy measure; medians over
-  // many games track the real rating closely (on those games: estimated 1368 vs actual 1361).
-  const RATING_PTS = [[35, 100], [50, 550], [60, 950], [70, 1380], [80, 1850], [88, 2300], [93, 2650], [97, 3000]];
-  function ratingFor(acc) {
-    if (acc == null || !isFinite(acc)) return null;
-    const P = RATING_PTS;
-    if (acc <= P[0][0]) return P[0][1];
-    for (let i = 1; i < P.length; i++) if (acc <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return Math.round((y0 + (y1 - y0) * (acc - x0) / (x1 - x0)) / 10) * 10; }
+  // Estimated rating for how a game was played (100 to 3000, rounded to 10), fitted to chess.com's Game
+  // Rating. Engine accuracy alone barely separates levels (stronger players face stronger opponents: the
+  // median score of equal-rated chess.com rapid games goes only from 46 at 500 to 54 at 2000), so, like
+  // chess.com, it starts from the player's rating: rating + 140 + 31.7 per point of score above the typical
+  // score at that rating. The score weights moves by how open the game still was (4p(1-p) of the win chance
+  // before the move) and mixes in the harmonic mean, so one big error counts heavily and moves in a decided
+  // game count little (lichess's accuracy works the same way). Fitted on 8 chess.com Game Ratings of
+  // ~480-rated rapid games (correlation 0.72); the typical score per rating comes from 260 chess.com rapid
+  // player-games from 450 to 2700 analyzed at depth 14. Without a rating, 1200 is assumed.
+  const GR_K = 31.7, GR_OFF = 140, GR_CTX = 1200;
+  const TYP_PTS = [[400, 46], [1000, 47.5], [1500, 51], [2000, 54], [2300, 58], [2450, 63], [2650, 77]];
+  function typicalScore(R) {
+    const P = TYP_PTS;
+    if (R <= P[0][0]) return P[0][1];
+    for (let i = 1; i < P.length; i++) if (R <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return y0 + (y1 - y0) * (R - x0) / (x1 - x0); }
     return P[P.length - 1][1];
   }
-  function accuracyFor(rating) {
-    const P = RATING_PTS;
-    if (rating <= P[0][1]) return P[0][0];
-    for (let i = 1; i < P.length; i++) if (rating <= P[i][1]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return x0 + (x1 - x0) * (rating - y0) / (y1 - y0); }
-    return P[P.length - 1][0];
+  // moves: classifyGame results ({acc, before}) of one side. 0-100, or null without moves.
+  function gameScore(moves) {
+    if (!moves.length) return null;
+    const a = moves.map(r => Math.max(5, Math.min(100, r.acc)));
+    const w = moves.map(r => { const p = (r.before == null ? 50 : r.before) / 100; return Math.max(0.05, 4 * p * (1 - p)); });
+    const wm = a.reduce((t, x, k) => t + x * w[k], 0) / w.reduce((x, y) => x + y, 0);
+    const hm = a.length / a.reduce((t, x) => t + 1 / x, 0);
+    return (wm + hm) / 2;
   }
-  // A side's game rating, or null with fewer than 8 moves of its own outside the book (and not forced).
-  function gameRating(results, c) {
+  // rating for a score, for a player rated ctx (their rating in that game)
+  function ratingFrom(score, ctx) {
+    if (score == null || !isFinite(score)) return null;
+    const R = +ctx > 0 ? +ctx : GR_CTX;
+    return Math.max(100, Math.min(3000, Math.round((R + GR_OFF + GR_K * (score - typicalScore(R))) / 10) * 10));
+  }
+  // A side's game rating, or null with fewer than 5 moves of its own outside the book (and not forced).
+  function gameRating(results, c, ctx) {
     const own = results.filter(r => r.color === c);
-    if (own.filter(r => r.cls !== 'book' && !r.forced).length < 8) return null;
-    return ratingFor(own.reduce((t, r) => t + r.acc, 0) / own.length);
+    if (own.filter(r => r.cls !== 'book' && !r.forced).length < 5) return null;
+    return ratingFrom(gameScore(own), ctx);
   }
 
   // ---------- ratings by area: Opening, Tactics, Strategy, Endgame ----------
@@ -373,20 +387,19 @@ const Core = (() => {
     else if (ph === 'middlegame') out.push('strategy');
     return out;
   }
-  // Each area's accuracies have their own typical level (tactical moments are hard, endgame moves often
-  // easy), so each is mapped onto the game-accuracy scale before ratingFor: median and interquartile range
-  // of each area's per-game accuracy in the same 160 calibration player-games, matched to the game
-  // accuracy's (median 70.1, IQR 14.6).
-  const AREA_CAL = { opening: [69.7, 14.6], tactics: [54.5, 36.0], strategy: [74.3, 16.6], endgame: [83.6, 20.2] };
-  const areaRating = (k, acc) => acc == null ? null : ratingFor(70.1 + (acc - AREA_CAL[k][0]) * 14.6 / AREA_CAL[k][1]);
-  // {opening: {r, n, acc}, ...} for one side: r is null with fewer than AREA_MIN moves in that area.
-  function areaRatings(fens, positions, res, c) {
-    const acc = {}; AREAS.forEach(k => { acc[k] = []; });
-    res.forEach((r, i) => { if (r.color === c) for (const k of areasOf(fens, positions, res, i)) acc[k].push(r.acc); });
+  // Each area's score has its own typical level (tactical moments are hard, endgame moves often easy), so
+  // it is mapped onto the game-score scale before ratingFrom: median and interquartile range of each area's
+  // per-game score in the 260 calibration player-games, matched to the game score's (median 54.4, IQR 18.9).
+  const AREA_CAL = { opening: [62.3, 35.0], tactics: [36.7, 27.7], strategy: [62.7, 25.9], endgame: [70.2, 30.5] };
+  const areaRating = (k, score, ctx) => score == null ? null : ratingFrom(54.4 + (score - AREA_CAL[k][0]) * 18.9 / AREA_CAL[k][1], ctx);
+  // {opening: {r, n, acc}, ...} for one side (rated ctx): r is null with fewer than AREA_MIN moves in that area.
+  function areaRatings(fens, positions, res, c, ctx) {
+    const mv = {}; AREAS.forEach(k => { mv[k] = []; });
+    res.forEach((r, i) => { if (r.color === c) for (const k of areasOf(fens, positions, res, i)) mv[k].push(r); });
     const out = {};
     for (const k of AREAS) {
-      const a = acc[k], m = a.length ? a.reduce((t, x) => t + x, 0) / a.length : null;
-      out[k] = { n: a.length, acc: m, r: a.length >= AREA_MIN[k] ? areaRating(k, m) : null };
+      const a = mv[k];
+      out[k] = { n: a.length, acc: a.length ? a.reduce((t, r) => t + r.acc, 0) / a.length : null, r: a.length >= AREA_MIN[k] ? areaRating(k, gameScore(a), ctx) : null };
     }
     return out;
   }
@@ -454,7 +467,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, gameScore, ratingFrom, typicalScore, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
