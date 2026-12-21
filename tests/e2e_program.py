@@ -71,6 +71,9 @@ async def run(url):
         await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done') || document.querySelector('#status .err')", timeout=600000)
         check((await pg.inner_text("#status")).startswith("Done"), "single game analyzed")
         check("Game rating" in await pg.inner_text("#accs"), "review shows each player's game rating")
+        at = await pg.inner_text("#areat")
+        check(await pg.locator("#areat").is_visible() and all(k in at for k in ["Opening", "Tactics", "Strategy", "Endgame"]) and any(ch.isdigit() for ch in at), "review shows ratings by area")
+        if os.environ.get("SHOTS"): await pg.locator("#areat").locator("xpath=..").screenshot(path=os.path.join(os.environ["SHOTS"], "review_areas.png"))
         await pg.click("#t-report"); await pg.select_option("#ngames", "50"); await pg.select_option("#rdepth", "10")
         await pg.click("#rgo")
         await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done') || document.querySelector('#rstatus .err')", timeout=1800000)
@@ -117,6 +120,8 @@ async def run(url):
             check(await pg.locator("#tab-review").is_visible() and await pg.locator("#moves .on, #moves [aria-current]").count() >= 0, "a best move opens its game in the review")
             await pg.click("#t-report"); await pg.click('[data-rt="overview"]'); await pg.wait_for_timeout(150)
         check(await pg.locator("#meters .meter").count() == 6, "skill profile lists 6 skills")
+        check(await pg.locator("#areacard").is_visible() and await pg.locator("#areatiles .tile").count() == 4 and "Tactics" in await pg.inner_text("#areatiles"), "overview: rating by area, 4 areas (" + (await pg.inner_text("#areasub")) + ")")
+        if os.environ.get("SHOTS"): await pg.locator("#areacard").screenshot(path=os.path.join(os.environ["SHOTS"], "areas.png"))
         check(len(await pg.inner_text("#rcoach")) > 40, "coach note is written")
         check(await pg.locator("#radar polygon").count() >= 5, "skill radar drawn")
         # training: open today's session, use the answer, and the count moves on

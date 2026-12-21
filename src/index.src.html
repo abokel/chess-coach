@@ -193,6 +193,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .counts td{padding:4px 6px;border-top:1px solid var(--line)}
 .counts td:first-child,.counts td:last-child{width:3.5em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
 .counts .lab{display:flex;align-items:center;gap:8px}
+.areat{margin:-4px 0 14px}.areat th{font:600 12px/1.2 inherit;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;padding:2px 6px 6px;text-align:center}.areat td:first-child,.areat td:last-child{width:4.5em}.areat .lab{justify-content:center;color:var(--mute)}.areat .lo{color:var(--mute);font-weight:400}
 .dot{flex:none;width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font:800 11px/1 Archivo,sans-serif}
 .zero{color:var(--mute);font-weight:400!important}
 </style>
@@ -200,6 +201,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
     <h2 id="title">Summary</h2>
     <p class="small" id="opening" style="margin:-4px 0 10px"></p>
     <div class="accs" id="accs"></div>
+    <table class="counts areat" id="areat" hidden></table>
     <table class="counts" id="counts"></table>
     <p class="note">Labels follow chess.com's published rules: expected-points loss, Brilliant for a sound piece sacrifice, Great for the only move that keeps the result, Miss for not punishing a mistake, Book for opening theory. Chess.com's exact formulas are private (and depend on rating), so expect close but not identical results.</p>
   </div>
@@ -401,7 +403,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .card .tile{background:var(--panel2);border:0}
 .tile .th{display:flex;justify-content:space-between;gap:8px;font-weight:700}
-.tile .th span{font-weight:500;font-size:13px;color:var(--mute)}
+.tile .th>span{font-weight:500;font-size:13px;color:var(--mute)}
 .tile .tv{font:800 36px/1.15 Archivo,sans-serif;margin-top:4px;font-variant-numeric:tabular-nums}
 .tile .ts{font-size:13px;color:var(--mute);margin-top:2px}
 .seg{display:flex;gap:2px;height:10px;margin-top:10px;border-radius:5px;overflow:hidden;background:var(--line)}
@@ -597,6 +599,12 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
       <div class="card">
         <div class="phead"><h2>Skill profile</h2><span class="small" id="skillsub"></span></div>
         <div class="skills"><svg class="radar" id="radar" viewBox="-40 0 400 300" role="img" aria-label="Skill scores"></svg><div class="meters" id="meters"></div></div>
+      </div>
+      <div class="card" id="areacard" hidden>
+        <div class="phead"><h2>Rating by area</h2><span class="small" id="areasub"></span></div>
+        <div class="tiles t4" id="areatiles"></div>
+        <p class="sub" id="areanote" style="margin:12px 0 0"></p>
+        <p class="note">Each game gets an estimated rating per area, on the same scale as the game rating: Opening = moves 1 to 12; Tactics = moments where one move matters (only one good move, a mate on the board, an error to punish, or a move that hung material); Strategy = the other middlegame moves; Endgame = once few pieces are left. Shown here: the middle value over the games with enough moves in that area.</p>
       </div>
       <div class="card" id="ratingcard">
         <div class="phead"><h2>Rating over these games</h2><span class="small" id="ratingrec"></span></div>
@@ -1101,6 +1109,15 @@ function renderSummary() {
       + (a != null ? `<span class="grt" title="Estimated rating for how this game was played, from the accuracy. One game says little; the playing report uses many.">Game rating <b>${gr ?? '–'}</b>${gr == null ? ' (too few moves)' : ''}</span>` : '') + '</div>';
   };
   $('accs').innerHTML = box('w', aw) + box('b', ab);
+  // ratings by area (Core.areaRatings), once the analysis is complete
+  const at = $('areat');
+  at.hidden = aw == null || ab == null;
+  if (!at.hidden) {
+    const A = { w: Core.areaRatings(g.fens, S.pos, S.res, 'w'), b: Core.areaRatings(g.fens, S.pos, S.res, 'b') };
+    const cell = (c, k) => { const a = A[c][k]; return a.r != null ? `<td title="${a.n} move${a.n === 1 ? '' : 's'}, ${a.acc.toFixed(1)}% accuracy">${a.r}</td>` : `<td class="lo" title="${a.n ? `only ${a.n} move${a.n === 1 ? '' : 's'}` : 'no moves'} in this area">–</td>`; };
+    at.innerHTML = `<tr><th colspan="3" title="Estimated rating for each kind of move in this game. Opening: moves 1-12. Tactics: moments where one move matters (only one good move, a mate, an error to punish, or a piece left hanging). Strategy: the other middlegame moves. Endgame: few pieces left.">Rating by area</th></tr>`
+      + Core.AREAS.map(k => `<tr>${cell('w', k)}<td><span class="lab">${Core.AREA_NAME[k]}</span></td>${cell('b', k)}</tr>`).join('');
+  }
   const op = Core.openingOf(g.fens) || h.Opening;
   $('opening').textContent = op ? op : '';
   const cnt = { w: {}, b: {} };
@@ -2009,7 +2026,7 @@ function renderVs(s) {
   $('vsbody').innerHTML = `<div class="vsg">${col('Against people', V.people)}${col('Against bots', V.bots)}</div>${msg ? `<p class="note">${esc(msg)}</p>` : ''}`;
 }
 function renderOverview(s) {
-  renderProgress(); renderVs(s);
+  renderProgress(); renderVs(s); renderAreas(s);
   const sk = s.skills;
   $('skillsub').textContent = `${s.games} game${s.games === 1 ? '' : 's'} · ${pct(s.acc)}% accuracy · ${pctS(s.score)} score`;
   // radar
@@ -2383,6 +2400,31 @@ const STYLE_WORDS = {
   sharp: ['sharper', 'quieter', 'How often your opponents face a position where only one move holds, compared with you.'],
   tempo: ['slower', 'faster', 'Time per move, book moves left out.'],
 };
+// ---- ratings by area (Profile.areas): Opening, Tactics, Strategy, Endgame
+const AREA_TIP = {
+  opening: 'Learn one opening per colour a bit deeper (the Learn tab has full courses), so you reach move 12 with a plan instead of guessing.',
+  tactics: 'Before every move, look for checks, captures and threats, for you and for your opponent. The trainer\'s tactics module drills the ones you missed.',
+  strategy: 'In quiet positions, improve your worst piece, keep your pawns healthy and look for a plan before reacting to every move.',
+  endgame: 'Bring your king forward early, push passed pawns and keep rooks active. The Learn tab has endgame drills against Stockfish.',
+};
+function renderAreas(s) {
+  const A = s.areas, card = $('areacard');
+  card.hidden = !A || !A.list.some(a => a.n);
+  if (card.hidden) return;
+  $('areasub').textContent = A.level != null ? `your games overall: ${A.level}` : '';
+  $('areatiles').innerHTML = A.list.map(a => {
+    const tone = a.diff == null ? '' : a.diff >= 50 ? 'good' : a.diff <= -50 ? 'bad' : '';
+    const sub = a.r == null ? (a.n ? `${a.n} game${a.n === 1 ? '' : 's'} so far, needs 3` : 'no games with enough moves here')
+      : `${a.diff != null ? `${a.diff >= 0 ? '+' : ''}${a.diff} on your level` : ''}${a.opp != null ? `${a.diff != null ? ' · ' : ''}opponents ${a.opp}` : ''}`;
+    return tile('<em style="font-style:normal">' + a.name + (A.weak === a.k ? '<span class="tag s-bad">Focus</span>' : A.strong === a.k ? '<span class="tag s-good">Best</span>' : '') + '</em>', a.n ? `${a.n} game${a.n === 1 ? '' : 's'}` : '', a.r ?? '–', tone, sub);
+  }).join('');
+  const by = k => A.list.find(a => a.k === k);
+  const parts = [];
+  if (A.weak) { const w = by(A.weak); parts.push(`${w.name} is your weakest area at ${w.r}, ${-w.diff} below how you play overall. ${AREA_TIP[A.weak]}`); }
+  if (A.strong) { const b = by(A.strong); parts.push(`${b.name} is your strongest at ${b.r}.`); }
+  $('areanote').textContent = parts.length ? parts.join(' ') : A.list.filter(a => a.r != null).length >= 2 ? 'Your areas are within 50 points of each other: no single area is holding you back.' : '';
+  $('areanote').hidden = !parts.length && !$('areanote').textContent;
+}
 // ---- your potential: estimated game ratings and a target (Profile.strength)
 function renderPotential(s) {
   const P = s.strength;
@@ -2406,6 +2448,8 @@ function renderPotential(s) {
     const tips = [];
     tips.push(`Play at ${P.target} consistently: that is about ${P.accTarget.toFixed(0)}% accuracy a game; your typical game is about ${P.accNow.toFixed(0)}% now.`);
     if (P.blunders.atTarget != null) tips.push(`In your ${P.blunders.nAt} games rated ${P.target} or higher you blundered ${P.blunders.atTarget.toFixed(1)} times a game, against ${P.blunders.all.toFixed(1)} overall. Fewer blunders is the quickest way there: check every capture and check before you move.`);
+    const AW = s.areas && s.areas.weak && s.areas.list.find(a => a.k === s.areas.weak);
+    if (AW) tips.push(`Your weakest area is ${AW.name.toLowerCase()} (${AW.r}, against ${P.level} overall). Raising it to your level is the most direct gain: see Rating by area on the Overview.`);
     if (P.fix - P.level >= 80) tips.push(`Your single worst move costs you about ${P.fix - P.level} rating points a game. The trainer drills exactly those positions.`);
     if (P.best && P.conds.length) { const worst = P.conds.slice().sort((a, b) => a.gr - b.gr)[0]; if (P.best.gr - worst.gr >= 100) tips.push(`You play at ${P.best.gr} in ${P.best.name} and ${worst.gr} in ${worst.name}. Steer toward the positions you play best.`); }
     h += `<h3 class="ptl">Getting there</h3><ul class="ptips">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
@@ -2885,7 +2929,7 @@ function renderReportGames() {
   const all = [...R.games.values()].map(g => g.sum).filter(Boolean).sort((a, b) => (a.date < b.date ? 1 : -1));
   const list = q ? all.filter(g => [g.opp, g.opening, g.result, g.date, g.tc].join(' ').toLowerCase().includes(q)) : all;
   const shown = list.slice(0, 100);
-  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n">${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button></td></tr>`).join('');
+  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n"${g.ar ? ` title="${Core.AREAS.map(k => `${Core.AREA_NAME[k]}: ${g.ar[k] ?? '–'}`).join(' · ')}"` : ''}>${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button></td></tr>`).join('');
   $('rgnote').textContent = list.length > 100 ? `Showing 100 of ${list.length}. Filter to find others.` : '';
 }
 function drawTrend() {

@@ -130,5 +130,27 @@ check(st3.target === 1900 && st3.offScale, `strength: a rating far above the gam
 const st4 = Profile.strength(Array.from({ length: 12 }, (_, k) => ({ ...mk(1000, k), elo: '1000', grFix: 2500 })));
 check(st4.target <= 1500 && !st4.offScale, `strength: the target stays within 500 of how you play (${st4.target})`);
 
+// ratings by area
+check(Core.phaseOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') === 'opening' && Core.phaseOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 20') === 'middlegame'
+  && Core.phaseOf('4k3/8/8/8/8/8/8/R3K2R w - - 0 30') === 'endgame', 'phases: opening to move 12, endgame with few pieces');
+const oar = Core.areaRatings(og.fens, O.pos, ores, 'w');
+check(Core.AREAS.every(k => oar[k] && typeof oar[k].n === 'number') && oar.opening.n >= 5 && oar.tactics.n >= 3, `area ratings: Opera Game moves per area (${Core.AREAS.map(k => k + ' ' + oar[k].n).join(', ')})`);
+check(oar.opening.r >= 100 && oar.opening.r <= 3000 && oar.tactics.r != null, `area ratings: Morphy's opening ${oar.opening.r}, tactics ${oar.tactics.r}`);
+check(Core.areaRating('tactics', 54.5) === Core.ratingFor(70.1) && Core.areaRating('endgame', 83.6) === Core.ratingFor(70.1) && Core.areaRating('tactics', 80) > Core.areaRating('tactics', 60),
+  'area ratings: each area\'s typical accuracy maps to the typical game rating');
+const ply = og.moves.findIndex(m => m.color === 'w' && ores[og.moves.indexOf(m)].cls !== 'book');
+check(ply >= 0 && Core.areasOf(og.fens, O.pos, ores, ply).length >= 1 && ores.every((r, i) => !r.forced || Core.areasOf(og.fens, O.pos, ores, i).length === 0), 'area ratings: forced moves count nowhere');
+check(black.ar && Core.AREAS.every(k => k in black.ar) && black.oar && white.ar.opening === black.oar.opening, 'summaries carry both players\' area ratings');
+const mka = (k, ar) => ({ ...mk(1400, k), ar, oar: { opening: 1300, tactics: 1300, strategy: null, endgame: null } });
+const ga = Array.from({ length: 6 }, (_, k) => mka(k, { opening: 1500, tactics: 1100, strategy: 1420, endgame: k < 2 ? 1800 : null }));
+const A = Profile.areas(ga, { level: 1400 });
+const by = k => A.list.find(a => a.k === k);
+check(by('opening').r === 1500 && by('tactics').diff === -300 && by('endgame').r === null && by('endgame').n === 2 && by('opening').opp === 1300 && by('strategy').opp === null,
+  'areas: medians, differences from your level, 3 games needed');
+check(A.weak === 'tactics' && A.strong === 'opening', `areas: weakest ${A.weak}, strongest ${A.strong}`);
+const A2 = Profile.areas(ga.map(x => ({ ...x, ar: { opening: 1420, tactics: 1380, strategy: 1400, endgame: null } })), { level: 1400 });
+check(!A2.weak && !A2.strong, 'areas: no focus area when all are within 50 of your level');
+check(Profile.aggregate([black, white]).areas.list.length === 4, 'aggregate includes ratings by area');
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

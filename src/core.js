@@ -341,6 +341,56 @@ const Core = (() => {
     return ratingFor(own.reduce((t, r) => t + r.acc, 0) / own.length);
   }
 
+  // ---------- ratings by area: Opening, Tactics, Strategy, Endgame ----------
+  // Game phase of a position: endgame once 26 or fewer points of pieces (no pawns or kings) are left,
+  // else opening up to move 12, else middlegame.
+  function phaseOf(fen) {
+    let npm = 0;
+    for (const ch of fen.split(' ')[0].toLowerCase()) npm += VAL[ch] && ch !== 'p' && ch !== 'k' ? VAL[ch] : 0;
+    if (npm <= 26) return 'endgame';
+    return (+fen.split(' ')[5] || 1) <= 12 ? 'opening' : 'middlegame';
+  }
+  const AREAS = ['opening', 'tactics', 'strategy', 'endgame'];
+  const AREA_NAME = { opening: 'Opening', tactics: 'Tactics', strategy: 'Strategy', endgame: 'Endgame' };
+  const AREA_MIN = { opening: 5, tactics: 3, strategy: 5, endgame: 5 };
+  // The areas move i counts in. Opening and Endgame: every move of that phase (not forced). Tactics: a
+  // tactical moment outside the book: only the top move holds (the second best loses 10%+), a forced mate
+  // is there, the opponent's last move was an error to punish (10%+), or this move lost 10%+ to a capture
+  // or check (hung material). Strategy: every other middlegame move outside the book.
+  function areasOf(fens, positions, res, i) {
+    const r = res[i], c = r.color, P = positions[i], N = positions[i + 1], out = [];
+    if (r.forced) return out;
+    const ph = phaseOf(fens[i]);
+    if (ph !== 'middlegame') out.push(ph);
+    if (r.cls === 'book') return out;
+    let tac = !!(P && P.best && P.second && (epFor(P.best.ev, c) - epFor(P.second.ev, c)) * 100 >= 10);
+    if (!tac && P && P.ev) { const s = subj(P.ev, c); tac = !!(s.mate && s.v > 0); }
+    if (!tac && i > 0 && res[i - 1].loss >= 10) tac = true;
+    if (!tac && r.loss >= 10 && N && N.best && fens[i + 1]) {
+      try { const b = mk(fens[i + 1]), u = N.best.uci, m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); tac = !!(m && (m.captured || b.isCheck())); } catch (e) { /* illegal: leave it */ }
+    }
+    if (tac) out.push('tactics');
+    else if (ph === 'middlegame') out.push('strategy');
+    return out;
+  }
+  // Each area's accuracies have their own typical level (tactical moments are hard, endgame moves often
+  // easy), so each is mapped onto the game-accuracy scale before ratingFor: median and interquartile range
+  // of each area's per-game accuracy in the same 160 calibration player-games, matched to the game
+  // accuracy's (median 70.1, IQR 14.6).
+  const AREA_CAL = { opening: [69.7, 14.6], tactics: [54.5, 36.0], strategy: [74.3, 16.6], endgame: [83.6, 20.2] };
+  const areaRating = (k, acc) => acc == null ? null : ratingFor(70.1 + (acc - AREA_CAL[k][0]) * 14.6 / AREA_CAL[k][1]);
+  // {opening: {r, n, acc}, ...} for one side: r is null with fewer than AREA_MIN moves in that area.
+  function areaRatings(fens, positions, res, c) {
+    const acc = {}; AREAS.forEach(k => { acc[k] = []; });
+    res.forEach((r, i) => { if (r.color === c) for (const k of areasOf(fens, positions, res, i)) acc[k].push(r.acc); });
+    const out = {};
+    for (const k of AREAS) {
+      const a = acc[k], m = a.length ? a.reduce((t, x) => t + x, 0) / a.length : null;
+      out[k] = { n: a.length, acc: m, r: a.length >= AREA_MIN[k] ? areaRating(k, m) : null };
+    }
+    return out;
+  }
+
   // ---------- UCI ----------
   function parseInfo(line) {
     if (!line.startsWith('info ') || line.indexOf(' pv ') < 0 || line.indexOf(' score ') < 0) return null;
@@ -404,7 +454,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

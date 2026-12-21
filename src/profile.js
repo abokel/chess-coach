@@ -1,15 +1,7 @@
 // Player profile: per-game summaries and an aggregate report. Pure functions, no DOM.
 const Profile = (() => {
   const NPM = { n: 3, b: 3, r: 5, q: 9 };
-  function phaseOf(fen) {
-    const board = fen.split(' ')[0];
-    let npm = 0;
-    for (const ch of board.toLowerCase()) npm += NPM[ch] || 0;
-    const full = +fen.split(' ')[5] || 1;
-    if (npm <= 26) return 'endgame';
-    if (full <= 12) return 'opening';
-    return 'middlegame';
-  }
+  const phaseOf = fen => Core.phaseOf(fen);
 
   // Clock values in seconds, one per move, or null if they don't line up.
   function clocks(pgn, nMoves) {
@@ -123,6 +115,9 @@ const Profile = (() => {
       const own = res.filter(r => r.color === color), accs = own.map(r => r.acc).sort((a, b) => a - b);
       grFix = Core.ratingFor(acc + (accs[accs.length >> 1] - accs[0]) / own.length);
     }
+    // ratings by area (Opening, Tactics, Strategy, Endgame), yours and your opponent's
+    const arOf = c => { const a = Core.areaRatings(game.fens, positions, res, c), o = {}; for (const k in a) o[k] = a[k].r; return o; };
+    const ar = arOf(color), oar = arOf(color === 'w' ? 'b' : 'w');
     const name = (Core.openingOf && Core.openingOf(game.fens)) || openingName(h, game.moves);
     const cc = meta.cc && meta.cc[color === 'w' ? 'white' : 'black'];
     return {
@@ -136,7 +131,7 @@ const Profile = (() => {
       onTime: /time|timeout/i.test(term) && !/insufficient/i.test(term) ? result : null,
       tt: clk && base ? moves.some(m => m.low) : null,
       sty: styleOf(game, positions, res, color, clk, base, inc),
-      gr, ogr, grFix,
+      gr, ogr, grFix, ar, oar,
     };
   }
 
@@ -512,6 +507,7 @@ const Profile = (() => {
     out.skills = skills(out);
     out.style = style(g);
     out.strength = strength(g, out.style);
+    out.areas = areas(g, out.strength);
     return out;
   }
 
@@ -563,6 +559,28 @@ const Profile = (() => {
     const at = gs.filter(x => x.gr >= out.target);
     const bpg = a => a.length ? a.reduce((s2, x) => s2 + x.moves.filter(m => m.cls === 'blunder').length, 0) / a.length : null;
     out.blunders = { all: bpg(gs), atTarget: at.length >= 3 ? bpg(at) : null, nAt: at.length };
+    return out;
+  }
+
+  // Ratings by area: the median of each area's game ratings (games with enough moves in it), next to your
+  // typical level and your opponents' in the same games. weak / strong: the lowest and highest area with
+  // 3+ games, when they differ from your level by 50 or more.
+  function areas(g, P) {
+    const med = a => { const v = a.filter(x => x != null).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+    const level = P && P.level != null ? P.level : null;
+    const list = Core.AREAS.map(k => {
+      const gs = g.filter(x => x.ar && x.ar[k] != null);
+      const r = gs.length >= 3 ? med(gs.map(x => x.ar[k])) : null;
+      const op = gs.filter(x => x.oar && x.oar[k] != null);
+      return { k, name: Core.AREA_NAME[k], n: gs.length, r, opp: op.length >= 3 ? med(op.map(x => x.oar[k])) : null,
+        diff: r != null && level != null ? r - level : null };
+    });
+    const rated = list.filter(a => a.r != null).sort((a, b) => a.r - b.r);
+    const out = { level, list, weak: null, strong: null };
+    if (rated.length >= 2 && level != null) {
+      if (rated[0].diff <= -50) out.weak = rated[0].k;
+      if (rated[rated.length - 1].diff >= 50) out.strong = rated[rated.length - 1].k;
+    }
     return out;
   }
 
@@ -693,6 +711,6 @@ const Profile = (() => {
     return out;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, progress, takeaways, skills, coach, SKILL };
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;
