@@ -261,6 +261,14 @@ async def run(url):
         await pg.wait_for_function("document.getElementById('rstatus').textContent.startsWith('Done')", timeout=300000)
         txt = await pg.inner_text("#rstatus")
         check("50 loaded from earlier runs" in txt, "depth 8 report reuses depth 10 analyses (" + txt + ")")
+        # time frame: past week / month / year instead of a number of games
+        await pg.select_option("#rspan", "year"); await pg.wait_for_timeout(200)
+        est = await pg.inner_text("#rest")
+        check(await pg.inner_text("#nglab") == "Up to" and await pg.input_value("#ngames") == "1000" and "the past year" in est, "time frame: past year turns the count into a cap (" + est + ")")
+        await pg.select_option("#rspan", "week"); await pg.wait_for_timeout(200)
+        check("the past week" in await pg.inner_text("#rest"), "time frame: past week estimate (" + await pg.inner_text("#rest") + ")")
+        await pg.select_option("#rspan", ""); await pg.wait_for_timeout(200)
+        check(await pg.inner_text("#nglab") == "Games" and await pg.input_value("#ngames") == "25", "time frame: back to the latest games")
         # updater: a newer zip in Downloads is offered, installs, and the program comes back with the data intact
         check("version" in await pg.inner_text("#appver"), "footer shows the version (" + await pg.inner_text("#appver") + ")")
         check(await pg.locator("#updbar").is_visible() and "9999" in await pg.inner_text("#updmsg"), "update bar offers the newer zip in Downloads")

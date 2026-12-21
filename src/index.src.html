@@ -564,7 +564,8 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
     <h2>Playing report</h2>
     <p class="small" style="margin:0 0 10px">Pulls up to 1000 of your games (set your username above), runs Stockfish on every move, and finds patterns in how you play. You can stop at any time: fetched games and finished analyses are saved, so the next run only does what's new.</p>
     <div class="rin">
-      <label>Games<select id="ngames"><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option><option>500</option><option>1000</option></select></label>
+      <label>Time frame<select id="rspan"><option value="">Latest games</option><option value="week">Past week</option><option value="month">Past month</option><option value="year">Past year</option></select></label>
+      <label><span id="nglab">Games</span><select id="ngames"><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option><option>500</option><option>1000</option></select></label>
       <label>Engine depth<select id="rdepth"><option value="8">Fastest (8)</option><option value="10" selected>Quick (10)</option><option value="12">Better (12)</option><option value="14">Thorough (14)</option></select></label>
       <span class="small" id="rest"></span>
     </div>
@@ -1718,17 +1719,25 @@ async function loadOlder(want, say) {
   await saveAccount();
   return n;
 }
-async function ensureItems(n, say) {
+// Report time frame (#rspan): the past week, month (30 days) or year (365 days), or 0 for the latest games.
+const SPAN_DAYS = { week: 7, month: 30, year: 365 };
+const SPAN_NAME = { week: 'the past week', month: 'the past month', year: 'the past year' };
+const spanSince = () => { const d = SPAN_DAYS[$('rspan').value]; return d ? Date.now() - d * 864e5 : 0; };
+// the newest n games, only those that ended after `since` when it is set
+const pickItems = (list, n, since) => (since ? list.filter(it => (it.ts || 0) >= since) : list).slice(0, n);
+async function ensureItems(n, say, since = 0) {
   // Saved games are always usable; a failed check for new ones only matters if nothing is saved.
   let offline = null;
   try { await refreshGames(say); } catch (e) { if (!STORE.order.length || (e && e.code === 404)) throw e; offline = e; }
-  for (let guard = 0; !offline && filtered().length < n && !STORE.olderDone && guard < 300; guard++) {
+  // fetch older games until there are n, or (with a time frame) until the fetched games reach back past it
+  const more = () => since ? pickItems(filtered(), n, since).length < n && (!oldestTs() || oldestTs() >= since) : filtered().length < n;
+  for (let guard = 0; !offline && more() && !STORE.olderDone && guard < 300; guard++) {
     const before = STORE.order.length;
     try { await loadOlder(Math.max(100, n - filtered().length), say); } catch (e) { offline = e; break; }
     if (STORE.order.length === before && STORE.olderDone) break;
   }
   ensureItems.offline = offline;
-  return filtered().slice(0, n);
+  return pickItems(filtered(), n, since);
 }
 function fetchError(e) {
   const site = $('site').value === 'chesscom' ? 'chess.com' : 'lichess';
@@ -1758,13 +1767,20 @@ function estimate() {
   const sp = SPEED[d];
   const perGame = sp && sp.e ? sp.s * sp.e / e : (table[d] || 5) * 1.25 / e;
   const user = account().user.toLowerCase();
-  const mine = filtered().filter(it => !user || it.white.toLowerCase() === user || it.black.toLowerCase() === user).slice(0, n);
+  const since = spanSince();
+  const mine = pickItems(filtered().filter(it => !user || it.white.toLowerCase() === user || it.black.toLowerCase() === user), n, since);
   const saved = mine.filter(it => savedAtLeast(it.id, d).length).length;
-  const todo = Math.max(0, n - saved);
+  // with a time frame, the games already fetched; older ones in the frame are fetched when the report starts
+  const partial = since && mine.length < n && !STORE.olderDone && (!oldestTs() || oldestTs() >= since);
+  if (since && !mine.length) { $('rest').textContent = partial ? `Your games from ${SPAN_NAME[$('rspan').value]} are fetched when you build the report.` : `No games from ${SPAN_NAME[$('rspan').value]} in your list.`; return; }
+  const total = since ? mine.length : n;
+  const todo = Math.max(0, total - saved);
   const m = todo * perGame / 60;
   const t = m < 1 ? 'under a minute' : m < 60 ? 'about ' + Math.round(m) + ' min' : 'about ' + (m / 60).toFixed(1) + ' hours';
-  $('rest').textContent = !todo ? `All ${n} games are already analyzed at this depth or deeper, so the report is instant.`
-    : `${todo} game${todo === 1 ? '' : 's'} to analyze: ${t}${sp ? '' : ' (first-run estimate)'}.` + (saved ? ` ${saved} already saved.` : '');
+  const frame = since ? ` from ${SPAN_NAME[$('rspan').value]}` : '';
+  $('rest').textContent = (!todo ? `All ${total} games${frame} are already analyzed at this depth or deeper, so the report is instant.`
+    : `${todo} game${todo === 1 ? '' : 's'}${frame} to analyze: ${t}${sp ? '' : ' (first-run estimate)'}.` + (saved ? ` ${saved} already saved.` : ''))
+    + (partial ? ' Older games in this time frame are fetched when you build the report.' : '');
 }
 
 async function buildReport(items, user) {
@@ -3576,6 +3592,13 @@ $('tab-report').addEventListener('click', async e => {
 });
 $('rq').addEventListener('input', renderReportGames);
 for (const id of ['ngames', 'rdepth']) $(id).addEventListener('change', estimate);
+$('rspan').addEventListener('change', () => {
+  // a time frame turns the count into a cap: start it at the most, back to 25 for the latest games
+  const span = !!$('rspan').value;
+  $('nglab').textContent = span ? 'Up to' : 'Games';
+  $('ngames').value = span ? '1000' : '25';
+  estimate();
+});
 appReady.then(() => { if (!APP) loadSaved().then(estimate); });
 estimate();
 $('rgo').addEventListener('click', async () => {
@@ -3585,7 +3608,7 @@ $('rgo').addEventListener('click', async () => {
   let items;
   try {
     S.busy = true; setBusy(true);
-    items = await ensureItems(+$('ngames').value, rstatus);
+    items = await ensureItems(+$('ngames').value, rstatus, spanSince());
     if (S.run !== run0) return;
   } catch (e) {
     if (S.run !== run0) return;
@@ -3593,7 +3616,7 @@ $('rgo').addEventListener('click', async () => {
   }
   S.busy = false; setBusy(false);
   renderPicker();
-  if (!items.length) { rstatus('No standard chess games found for that username and time control.', 'err'); return; }
+  if (!items.length) { rstatus($('rspan').value ? `No standard chess games from ${SPAN_NAME[$('rspan').value]} for that username and time control.` : 'No standard chess games found for that username and time control.', 'err'); return; }
   if (ensureItems.offline) rstatus(`Couldn't check for new games, so the report uses your ${items.length} saved ones.`);
   buildReport(items, user);
 });
@@ -3602,13 +3625,15 @@ $('rfile').addEventListener('change', async e => {
   const games = splitPgn(await f.text());
   if (!games.length) { rstatus('No games found in that file.', 'err'); return; }
   const n = +$('ngames').value;
-  const items = games.slice(-n).reverse().map(pgn => itemFromPgn(pgn));
+  const since = spanSince();
+  const items = pickItems((since ? games.slice() : games.slice(-n)).reverse().map(pgn => itemFromPgn(pgn)), n, since);
+  if (!items.length) { rstatus(`None of the ${games.length} games in the file are from ${SPAN_NAME[$('rspan').value]}.`, 'err'); return; }
   let user = account().user || guessUser(items);
   if (!account().user) $('user').value = user;
   clearTimeout(acctT);
   Object.assign(STORE, { key: 'file:' + f.name, items: new Map(), order: [], olderDone: true, file: true });
   addItems(items);
-  rstatus(`${games.length} games in the file; analyzing the latest ${items.length} for ${esc(user)}.`);
+  rstatus(`${games.length} games in the file; analyzing ${since ? `the ${items.length} from ${SPAN_NAME[$('rspan').value]}` : `the latest ${items.length}`} for ${esc(user)}.`);
   renderPicker();
   buildReport(items, user);
 });
