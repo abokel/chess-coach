@@ -76,16 +76,22 @@ const note = Profile.coach(s);
 check(Array.isArray(note) && note.length >= 1 && note.every(p => typeof p[0] === 'string'), 'coach note is built');
 check(Profile.takeaways(s).length >= 1, 'takeaways still work');
 
+// Eastern Time
+check(Core.etDate(Date.UTC(2026, 0, 2, 3, 0)) === '2026-01-01' && Core.etParts(Date.UTC(2026, 0, 2, 3, 0)).h === 22, 'Eastern Time: 03:00 UTC in January is 10 pm the day before (EST)');
+check(Core.etParts(Date.UTC(2026, 6, 2, 3, 0)).h === 23 && Core.etDate(Date.UTC(2026, 6, 2, 4, 30)) === '2026-07-02', 'Eastern Time: daylight saving in July (EDT)');
+check(Core.dayStr(Core.etDay(Date.UTC(2026, 0, 2, 3, 0))) === '2026-01-01' && Core.etParts(Date.UTC(2026, 11, 21, 15)).wd === 1, 'Eastern Time: day numbers and weekdays');
+check(black.date === '2026-11-03', 'game date uses Eastern Time');
+
 // people vs bots, and progress over time
 const many = [];
-for (let k = 0; k < 30; k++) { const base = k % 2 ? black : white; many.push({ ...base, id: 'p' + k, ts: Date.UTC(2026, 6 + 2 * Math.floor(k / 10), 1 + k % 10), bot: k % 3 === 0 }); }
+for (let k = 0; k < 30; k++) { const base = k % 2 ? black : white; many.push({ ...base, id: 'p' + k, ts: Date.UTC(2026, 6 + 2 * Math.floor(k / 10), 1 + k % 10, 15), bot: k % 3 === 0 }); }
 const sv = Profile.aggregate(many);
 check(sv.vsType.bots.n === 10 && sv.vsType.people.n === 20, 'people vs bots counts (' + sv.vsType.bots.n + ' bots)');
 check(sv.vsType.bots.acc != null && sv.vsType.people.acc != null, 'people vs bots accuracy');
 const pr = Profile.progress(many);
 check(pr && pr.unit === 'month' && pr.periods.length === 3 && pr.periods.every(p => p.n === 10), 'progress: 3 monthly periods of 10 games');
 check(pr.periods[0].key === '2026-07' && pr.periods[2].key === '2026-11', 'progress: oldest period first');
-const pw = Profile.progress(many.map((x, k) => ({ ...x, ts: Date.UTC(2026, 10, 2 + k) })));
+const pw = Profile.progress(many.map((x, k) => ({ ...x, ts: Date.UTC(2026, 10, 2 + k, 15) })));
 check(pw && pw.unit === 'week' && pw.periods.every(p => p.n >= 5), 'progress: weekly when the games span under 90 days');
 check(Profile.progress(many.slice(0, 5)) === null, 'progress: needs at least 10 games');
 

@@ -13,6 +13,7 @@ const { Chess } = await import(path.join(root, 'vendor/chess.js'));
 const Courses = require(path.join(root, 'src/courses.js'));
 let failed = 0;
 const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (!ok) failed++; };
+check(Courses.dayNum(new Date(Date.UTC(2026, 0, 2, 3, 0))) === Math.round(Date.UTC(2026, 0, 1) / 864e5) && Courses.dayNum(new Date(Date.UTC(2026, 6, 2, 4, 30))) === Math.round(Date.UTC(2026, 6, 2) / 864e5), 'course days turn over at midnight Eastern Time');
 
 for (const course of Courses.LIST) {
   let C;

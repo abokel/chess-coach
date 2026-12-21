@@ -676,7 +676,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
     <div class="rpanel" id="rp-habits" hidden>
       <div class="tiles t4" id="htiles"></div>
       <div class="grid2">
-        <div class="card"><div class="phead"><h2>By day of the week</h2><span class="small">your score, in your local time</span></div><div id="hdays"></div></div>
+        <div class="card"><div class="phead"><h2>By day of the week</h2><span class="small">your score, in Eastern Time</span></div><div id="hdays"></div></div>
         <div class="card"><div class="phead"><h2>By time of day</h2><span class="small">your score</span></div><div id="hparts"></div></div>
         <div class="card"><div class="phead"><h2>Sessions and tilt</h2><span class="small">a session is games less than an hour apart</span></div><div id="hsess"></div></div>
         <div class="card"><div class="phead"><h2>Opponent strength</h2><span class="small">rating gap, your score and accuracy</span></div><div id="hopp"></div></div>
@@ -1527,11 +1527,14 @@ function pgnId(pgn) {
 function itemFromPgn(pgn, extra = {}) {
   const it = { pgn, cc: null, url: '', tc: '', ts: 0, ...extra };
   it.date = (hdr(pgn, 'UTCDate') || hdr(pgn, 'Date')).replace(/\./g, '-');
+  const exact = !!it.ts || !!hdr(pgn, 'UTCTime'); // a real end time, so the date can be given in Eastern Time
   it.white = hdr(pgn, 'White'); it.black = hdr(pgn, 'Black'); it.result = hdr(pgn, 'Result');
   it.welo = hdr(pgn, 'WhiteElo'); it.belo = hdr(pgn, 'BlackElo');
   if (!it.tc) { const t = Profile.baseTime(hdr(pgn, 'TimeControl')); it.tc = t == null ? '' : t < 180 ? 'bullet' : t < 600 ? 'blitz' : t < 1800 ? 'rapid' : 'classical'; }
   if (!it.ts) { const t = Date.parse(it.date.replace(/\?/g, '1') + 'T' + (hdr(pgn, 'UTCTime') || '00:00:00') + 'Z'); it.ts = isFinite(t) ? t : 0; }
-  if (!it.id) it.id = 'f:' + hashStr(it.white + '|' + it.black + '|' + it.date + '|' + pgn.replace(/\[[^\]]*\]|\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim());
+  const hd = it.date; // ids keep the date as written in the PGN, so they never change
+  if (exact && it.ts) { it.date = Core.etDate(it.ts); it.et = true; }
+  if (!it.id) it.id = 'f:' + hashStr(it.white + '|' + it.black + '|' + hd + '|' + pgn.replace(/\[[^\]]*\]|\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim());
   isBot(it);
   return it;
 }
@@ -1550,8 +1553,13 @@ async function saveAccount() {
   if (STORE.file || !account().user || STORE.key !== acctKey()) return;
   await Store.put('games', STORE.key, { items: STORE.order.map(id => STORE.items.get(id)), olderDone: STORE.olderDone, saved: Date.now() });
 }
+// games saved before dates were shown in Eastern Time: convert the ones with a real end time
+function etItem(it) {
+  if (it && !it.et && it.ts && (hdr(it.pgn || '', 'UTCTime') || (!it.imp && /^[cl]:/.test(it.id)))) { it.date = Core.etDate(it.ts); it.et = true; }
+  return it;
+}
 function addItems(list) {
-  for (const it of list) if (it && !STORE.items.has(it.id)) { STORE.items.set(it.id, it); STORE.order.push(it.id); }
+  for (const it of list) if (it && !STORE.items.has(it.id)) { STORE.items.set(it.id, etItem(it)); STORE.order.push(it.id); }
   STORE.order.sort((a, b) => (STORE.items.get(b).ts || 0) - (STORE.items.get(a).ts || 0));
 }
 function filtered() {
@@ -1826,7 +1834,7 @@ async function buildReport(items, user) {
       }
       rprogress((gi + 1) / mine.length);
       const res = Core.classifyGame(game.moves, pos);
-      const sum = Profile.summarize(game, pos, res, user, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: isBot(it) });
+      const sum = Profile.summarize(game, pos, res, user, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: isBot(it), ts: it.et ? it.ts : 0 });
       R.games.set(it.id, { game, pos, sum, item: it });
       if (performance.now() - lastRender > 1500) { renderReport(); renderPicker(); lastRender = performance.now(); }
     }
@@ -2186,7 +2194,7 @@ function renderExplorer() {
       return `<tr data-oxm="${m.uci}" tabindex="0"><td><button class="lm" data-oxm="${m.uci}">${esc(m.san)}</button>${m.uci === best?.uci ? ' <span class="small" title="Stockfish\u2019s move">★</span>' : ''}${myTurn && m.err ? ` <span class="small s-bad-t" title="times this was a mistake or blunder">${m.err}×?</span>` : ''}</td>`
         + `<td>${m.n} <span class="small">${Math.round(m.n / tot * 100)}%</span></td>`
         + `<td>${r ? seg([[m.w, WDL_C.win, `won ${m.w}`], [m.d, WDL_C.draw, `drew ${m.d}`], [m.l, WDL_C.loss, `lost ${m.l}`]], 'oxs') + `<span class="small">${m.w}-${m.d}-${m.l}</span>` : '–'}</td>`
-        + `<td class="s-${evTone(ev)}-t">${ev == null ? '–' : fmtP(ev)}</td><td class="small">${m.last ? new Date(m.last).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '–'}</td></tr>`;
+        + `<td class="s-${evTone(ev)}-t">${ev == null ? '–' : fmtP(ev)}</td><td class="small">${m.last ? new Date(m.last).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: Core.TZ }) : '–'}</td></tr>`;
     }).join('') + '</table>' : '<p class="small">No moves played from here (the games ended or went past move 30).</p>';
   const gs = node.games.slice().sort((a, c) => c.ts - a.ts).slice(0, 8);
   $('oxgames').innerHTML = `<div class="small oxh">Games that reached this position${node.n > 8 ? ' (newest 8)' : ''}</div><div class="wl">` + gs.map(x => {
@@ -2460,7 +2468,7 @@ const MODS = [
   { k: 'conversion', n: 'Winning positions', d: 'Mistakes you made while ahead', per: 3, icon: ICON.conversion },
 ];
 const TRAIN = { pool: {}, by: new Map(), data: null, key: '', active: null };
-const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const todayStr = () => Core.etDate(Date.now()); // training days turn over at midnight Eastern Time
 async function loadTrain() {
   const key = 'train:' + acctKey();
   if (TRAIN.key === key && TRAIN.data) return;
@@ -2563,8 +2571,8 @@ function renderTrainStats() {
   if (!sol.length) { el.innerHTML = '<p class="empty">Your first session fills this in: positions solved, how many you got right first time, your daily streak and the themes you practiced.</p>'; return; }
   const first = sol.filter(x => x.first).length;
   const days = new Set(D.days || []); let streak = 0;
-  const d = new Date(); if (!days.has(todayStr())) d.setDate(d.getDate() - 1);
-  for (;;) { const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); if (!days.has(k)) break; streak++; d.setDate(d.getDate() - 1); }
+  let n = Core.etDay(); if (!days.has(todayStr())) n--;
+  for (;;) { if (!days.has(Core.dayStr(n))) break; streak++; n--; }
   const byMod = {}; sol.forEach(x => (byMod[x.mod] = (byMod[x.mod] || 0) + 1));
   const mx = Math.max(1, ...MODS.filter(m => m.k !== 'review').map(m => (byMod[m.k] || 0) + TRAIN.pool[m.k].filter(p => !D.solved[p.key]).length));
   el.innerHTML = `<div class="ts3"><div><b>${sol.length}</b><span>positions solved</span></div><div><b>${Math.round(first / sol.length * 100)}%</b><span>right first time</span></div><div><b>${streak}</b><span>day streak</span></div></div>`
@@ -3130,7 +3138,7 @@ function plPgn() {
   const me = 'You', sf = 'Stockfish (' + LEVELS[PL.level].n + ')';
   b.setHeader('Event', PL.goal ? 'Endgame drill' : 'Practice game');
   b.setHeader('White', PL.me === 'w' ? me : sf); b.setHeader('Black', PL.me === 'b' ? me : sf);
-  b.setHeader('Date', new Date().toISOString().slice(0, 10).replace(/-/g, '.'));
+  b.setHeader('Date', Core.etDate(Date.now()).replace(/-/g, '.'));
   if (PL.start !== new Chess().fen()) { b.setHeader('SetUp', '1'); b.setHeader('FEN', PL.start); }
   return b.pgn();
 }

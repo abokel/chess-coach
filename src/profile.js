@@ -126,7 +126,7 @@ const Profile = (() => {
     const name = (Core.openingOf && Core.openingOf(game.fens)) || openingName(h, game.moves);
     const cc = meta.cc && meta.cc[color === 'w' ? 'white' : 'black'];
     return {
-      id: meta.id, url: meta.url || '', tc: meta.tc || '', date: (h.UTCDate || h.Date || '').replace(/\./g, '-'),
+      id: meta.id, url: meta.url || '', tc: meta.tc || '', date: ts && (meta.ts || h.UTCTime) ? Core.etDate(ts) : (h.UTCDate || h.Date || '').replace(/\./g, '-'),
       color, opp: color === 'w' ? h.Black : h.White, oppElo: color === 'w' ? h.BlackElo : h.WhiteElo,
       elo: color === 'w' ? h.WhiteElo : h.BlackElo, result, acc, maxWp, minWp, ccAcc: cc != null && isFinite(+cc) ? +cc : null,
       opening: name, family: openingFamily(name), moves, hasClock: !!(clk && base), n: game.moves.length,
@@ -472,9 +472,9 @@ const Profile = (() => {
 
     // habits: days, time of day, after a loss, sessions, streaks, opponent strength
     const stamped = byTime.filter(x => x.ts > 0);
-    const days = [0, 1, 2, 3, 4, 5, 6].map(d => { const gs = stamped.filter(x => new Date(x.ts).getDay() === d); return { d, n: gs.length, score: scoreOf(gs), acc: mean(gs.map(x => x.acc).filter(v => v != null)) }; });
+    const days = [0, 1, 2, 3, 4, 5, 6].map(d => { const gs = stamped.filter(x => Core.etParts(x.ts).wd === d); return { d, n: gs.length, score: scoreOf(gs), acc: mean(gs.map(x => x.acc).filter(v => v != null)) }; });
     const parts = [['Night', 0, 6], ['Morning', 6, 12], ['Afternoon', 12, 18], ['Evening', 18, 24]].map(([label, a, b]) => {
-      const gs = stamped.filter(x => { const hr = new Date(x.ts).getHours(); return hr >= a && hr < b; });
+      const gs = stamped.filter(x => { const hr = Core.etParts(x.ts).h; return hr >= a && hr < b; });
       return { label, n: gs.length, score: scoreOf(gs), acc: mean(gs.map(x => x.acc).filter(v => v != null)) };
     });
     const SESSION_GAP = 60 * 60 * 1000;
@@ -573,11 +573,10 @@ const Profile = (() => {
     if (g.length < 10) return null;
     const ts = g.map(x => x.ts).sort((a, b) => a - b), span = (ts[ts.length - 1] - ts[0]) / 864e5;
     const unit = span >= 90 ? 'month' : 'week', p2 = n => String(n).padStart(2, '0');
-    const keyOf = t => {
-      const d = new Date(t);
-      if (unit === 'month') return d.getFullYear() + '-' + p2(d.getMonth() + 1);
-      const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
-      return m.getFullYear() + '-' + p2(m.getMonth() + 1) + '-' + p2(m.getDate());
+    const keyOf = t => { // months, or weeks starting on Monday, in Eastern Time
+      const d = Core.etParts(t);
+      if (unit === 'month') return d.y + '-' + p2(d.m);
+      return Core.dayStr(Core.etDay(t) - (d.wd + 6) % 7);
     };
     const by = new Map();
     for (const x of g) { const k = keyOf(x.ts); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }

@@ -299,6 +299,23 @@ const Core = (() => {
     return res;
   }
 
+  // ---------- time: every date and hour the app shows is in US Eastern Time (EST/EDT) ----------
+  const TZ = 'America/New_York';
+  let tzFmt = null;
+  // {y, m (1-12), d, h (0-23), wd (0 = Sunday)} of a timestamp, in Eastern Time
+  function etParts(ts) {
+    if (!tzFmt) tzFmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23', weekday: 'short' });
+    const o = {};
+    for (const p of tzFmt.formatToParts(new Date(ts))) o[p.type] = p.value;
+    return { y: +o.year, m: +o.month, d: +o.day, h: +o.hour % 24, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(o.weekday) };
+  }
+  const pad2 = n => String(n).padStart(2, '0');
+  // 'YYYY-MM-DD' in Eastern Time
+  function etDate(ts) { const p = etParts(ts); return p.y + '-' + pad2(p.m) + '-' + pad2(p.d); }
+  // days since 1970-01-01, counted by Eastern calendar days (for streaks and schedules)
+  function etDay(ts = Date.now()) { const p = etParts(ts); return Math.round(Date.UTC(p.y, p.m - 1, p.d) / 864e5); }
+  const dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
+
   // Estimated rating for how a game was played, from the game accuracy (100 to 3000). The curve passes
   // through 70% = 1380, the median accuracy and median chess.com rapid rating of 160 rated player-games
   // analyzed at depth 14, and runs from 35% (100) to 97% (3000). One game is a noisy measure; medians over
@@ -387,7 +404,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, moveAccuracy,
+  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, ratingFor, accuracyFor, gameRating, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

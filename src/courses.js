@@ -1675,7 +1675,13 @@ const Courses = (() => {
   // schedules the next review after GAPS[box] days; a run with errors drops it to box 1, due today,
   // and once it is played cleanly again that day it comes back tomorrow.
   const GAPS = [0, 1, 3, 7, 16, 35];
-  const dayNum = (d = new Date()) => Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 864e5);
+  // days since 1970-01-01 by the calendar in US Eastern Time (EST/EDT), so "due today" turns over at midnight there
+  let dayFmt = null;
+  const dayNum = (d = new Date()) => {
+    if (!dayFmt) dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric' });
+    const o = {}; for (const p of dayFmt.formatToParts(d)) o[p.type] = +p.value;
+    return Math.round(Date.UTC(o.year, o.month - 1, o.day) / 864e5);
+  };
   function grade(st, clean, today) {
     const s = { box: 0, due: today, runs: 0, clean: 0, ...(st || {}) };
     s.runs++;
