@@ -35,7 +35,9 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .tabs button{flex:none;border:0;background:none;color:#c9d8b8;font-weight:600;padding:12px 16px;min-height:44px;border-bottom:3px solid transparent}
 .tabs button[aria-selected=true]{color:#fff;border-bottom-color:#9ad05f}
 @media(max-width:480px){.tabs .in{gap:0}.tabs button{padding:12px 10px}}
-.tabs .lookbtn{margin-left:auto;font-weight:500;color:#c9d8b8}.tabs .lookbtn:hover{color:#fff}
+.tabs .lookbtn{margin-left:auto;font-weight:500;color:#c9d8b8}.tabs .lookbtn:hover{color:#fff}.tabs .bkbtn{margin-left:0}
+.bkcard{max-width:640px;margin:0 auto}.bkcard h3{margin:14px 0 6px;font-size:16px}.bkcard .row{gap:10px;flex-wrap:wrap}
+.bksum{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2);margin:10px 0}
 </style>
 <nav class="tabs" role="tablist"><div class="in">
   <button role="tab" id="t-review" aria-selected="true">Review a game</button>
@@ -43,6 +45,7 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
   <button role="tab" id="t-learn" aria-selected="false">Learn</button>
   <button role="tab" id="t-analysis" aria-selected="false">Analysis</button>
   <button id="lookbtn" class="lookbtn" title="Board colours, pieces and sounds">⚙ Board &amp; sounds</button>
+  <button id="bkbtn" class="lookbtn bkbtn" title="Back up or restore everything you have saved">💾 Backup</button>
 </div></nav>
 <style>
 .updbar{background:light-dark(#fff4d6,#3d3315);border-bottom:1px solid light-dark(#ecd9a0,#5a4a1d);padding:10px 16px}
@@ -885,6 +888,17 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
 <section id="lanov" class="playov" hidden aria-label="Phone access">
   <div class="card lancard"><div class="phead"><h2>Use Chess Coach on your phone</h2><button class="btn" id="lanclose">Close</button></div><div id="lanbody"></div></div>
+</section>
+
+<section id="bkov" class="playov" hidden aria-label="Back up and restore">
+  <div class="card bkcard"><div class="phead"><h2>Back up and restore</h2><button class="btn" id="bkclose">Close</button></div>
+    <p class="small">A backup is one file with everything Chess Coach has saved: analyses, game lists, course and training progress, settings. Keep it somewhere safe (a USB stick, cloud folder) and restore it on a new computer or after a reinstall.</p>
+    <h3>Back up</h3>
+    <div class="row"><button class="btn primary" id="bkmake">💾 Save a backup file</button><span class="small" id="bkmsg"></span></div>
+    <h3>Restore</h3>
+    <div class="row"><label class="btn" style="display:inline-flex;align-items:center">Choose a backup file…<input type="file" id="bkfile" accept=".gz,.json,application/gzip,application/json" hidden></label></div>
+    <div id="bkres"></div>
+  </div>
 </section>
 
 <section id="lookov" class="playov" hidden aria-label="Board and sounds">
@@ -4471,6 +4485,82 @@ function renderLan() {
 }
 $('lanbtn').addEventListener('click', async () => { $('lanov').hidden = false; try { await lanCall(); } catch { $('lanbody').innerHTML = '<p class="err">Phone access needs the newest version of the program.</p>'; } });
 $('lanclose').addEventListener('click', () => { $('lanov').hidden = true; });
+// ---------- back up and restore ----------
+// Program: the server writes and reads the file (/api/backup, /api/restore; restore keeps a copy of the current
+// database in backups/). Browser mode: the same file format from IndexedDB (gzip through CompressionStream); there a
+// restore adds the backup's entries over the current ones.
+const BK = { file: null };
+const gz = async (bytes, how) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(how === 'in' ? new CompressionStream('gzip') : new DecompressionStream('gzip'))).arrayBuffer());
+function saveFile(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function makeBackup() {
+  const say = t => { $('bkmsg').textContent = t; };
+  $('bkmake').disabled = true; say('Collecting everything…');
+  try {
+    const name = `chess-coach-backup-${Core.etDate(Date.now())}.json.gz`;
+    let blob;
+    if (APP) {
+      const r = await fetch('/api/backup', { headers: { 'X-Chess-Coach': 'backup' } });
+      if (!r.ok) throw new Error('the program refused (' + r.status + ')');
+      blob = await r.blob();
+    } else {
+      const rows = [];
+      for (const ns of ['pos', 'games', 'meta']) for (const k of await IDB.keys(ns)) rows.push([ns, k, JSON.stringify(await IDB.get(ns, k))]);
+      const doc = { app: 'chess-coach', format: 1, version: 'browser', created: new Date().toISOString().slice(0, 19) + 'Z', rows };
+      blob = new Blob([await gz(new TextEncoder().encode(JSON.stringify(doc)), 'in')], { type: 'application/gzip' });
+    }
+    saveFile(blob, name);
+    say(`Saved ${name} (${(blob.size / 1048576).toFixed(1)} MB) to your downloads.`);
+  } catch (e) { say('Backup failed: ' + e.message); }
+  $('bkmake').disabled = false;
+}
+async function readBackupFile(f) {
+  let bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gz(bytes, 'out');
+  const doc = JSON.parse(new TextDecoder().decode(bytes));
+  if (!doc || doc.app !== 'chess-coach' || doc.format !== 1 || !Array.isArray(doc.rows)) throw new Error('not a backup');
+  const counts = {};
+  for (const r of doc.rows) { if (!Array.isArray(r) || r.length !== 3 || !['pos', 'games', 'meta'].includes(r[0])) throw new Error('damaged'); counts[r[0]] = (counts[r[0]] || 0) + 1; }
+  return { doc, sum: { created: doc.created, counts, analyses: counts.pos || 0, accounts: doc.rows.filter(r => r[0] === 'games').length } };
+}
+function bkSummary(s) {
+  const when = s.created ? new Date(s.created).toLocaleString('en-US', { timeZone: Core.TZ, dateStyle: 'medium', timeStyle: 'short' }) + ' ET' : 'an unknown date';
+  return `<div class="bksum">Backup from <b>${esc(when)}</b>: ${s.analyses} analyzed game${s.analyses === 1 ? '' : 's'}, ${s.accounts} account${s.accounts === 1 ? '' : 's'}, ${(s.counts && s.counts.meta) || 0} settings and progress entries.</div>`;
+}
+async function pickBackup(f) {
+  const out = $('bkres'); BK.file = f; out.innerHTML = '<p class="small">Reading the backup…</p>';
+  try {
+    let sum;
+    if (APP) {
+      const r = await fetch('/api/restore?check=1', { method: 'POST', headers: { 'X-Chess-Coach': 'restore' }, body: f });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'refused');
+      sum = j;
+    } else { const b = await readBackupFile(f); BK.doc = b.doc; sum = b.sum; }
+    out.innerHTML = bkSummary(sum) + (APP
+      ? '<p class="small">Restoring replaces everything saved now with the backup. A copy of your current data is kept in the backups folder first.</p>'
+      : '<p class="small">Restoring adds the backup to what this browser has saved (entries with the same name are replaced).</p>')
+      + '<div class="row"><button class="btn primary" id="bkgo">Restore this backup</button><button class="btn" id="bkno">Cancel</button></div>';
+  } catch (e) { out.innerHTML = `<p class="err">${esc(/not a backup|JSON|Unexpected/.test(e.message) ? "That file isn't a Chess Coach backup." : e.message)}</p>`; }
+}
+async function doRestore() {
+  const out = $('bkres'); out.innerHTML = '<p class="small">Restoring…</p>';
+  try {
+    if (APP) {
+      const r = await fetch('/api/restore', { method: 'POST', headers: { 'X-Chess-Coach': 'restore' }, body: BK.file });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'refused');
+    } else for (const [ns, k, v] of BK.doc.rows) await IDB.put(ns, k, JSON.parse(v));
+    out.innerHTML = '<p>Restored. Reloading…</p>';
+    setTimeout(() => location.reload(), 800);
+  } catch (e) { out.innerHTML = `<p class="err">Restoring failed: ${esc(e.message)}</p>`; }
+}
+$('bkbtn').addEventListener('click', () => { $('bkres').innerHTML = ''; $('bkmsg').textContent = ''; $('bkov').hidden = false; document.body.style.overflow = 'hidden'; });
+$('bkclose').addEventListener('click', () => { $('bkov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; });
+$('bkmake').addEventListener('click', makeBackup);
+$('bkfile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) pickBackup(f); });
+$('bkres').addEventListener('click', e => { if (e.target.id === 'bkgo') doRestore(); if (e.target.id === 'bkno') $('bkres').innerHTML = ''; });
+appReady.then(a => { if (a && a.phone) $('bkbtn').hidden = true; }); // the phone can't back up or restore the computer's data
 // board look and sounds: saved in meta/look, applied to every board
 $('lookbtn').addEventListener('click', () => { renderLook(); $('lookov').hidden = false; document.body.style.overflow = 'hidden'; });
 $('lookclose').addEventListener('click', () => { $('lookov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; });

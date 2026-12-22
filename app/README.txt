@@ -19,6 +19,11 @@ START IT
   close that window to quit. Closed the browser tab by accident? The window notices and
   asks; type y and press Enter there to open it again (that works any time).
 
+YOUR DATA
+  Everything you save lives in your user data folder (shown at the bottom of the page), not in
+  this folder, so updates and reinstalls keep it. "💾 Backup" (top right) saves it all to one file;
+  restore that file on a new computer to carry on where you left off.
+
 USE IT
   1. Put your site and username in the bar at the top.
   2. Review a game: click "Load my recent games" (later: "Check for new games"),

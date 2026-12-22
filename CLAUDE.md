@@ -48,6 +48,7 @@ node tests/test_profile.mjs                       # report statistics test (no e
 node tests/test_courses.mjs                       # opening course test (no engine needed)
 python tests/test_update.py                       # online update test (no network; run build.py first)
 python tests/test_reopen.py                       # reopen-the-tab prompt test (run build.py first; Linux/Mac)
+python tests/test_backup.py                       # backup and restore test (run build.py first)
 node tests/analyze.mjs game.pgn 18 tests/fixtures/x.json   # make a fixture (uses STOCKFISH env var or the
                                                   # engine the built program downloaded)
 python tests/e2e_program.py                       # full browser test (needs: pip install playwright)
@@ -78,6 +79,13 @@ The e2e test can reuse an engine instead of downloading one: set `STOCKFISH` to 
 - `watch_tabs()`: once a tab was seen and none is left for 4 s (a reload checks back in sooner), it prints "The Chess Coach tab was closed" and, with someone at the window (`CONSOLE`), "Type y and press Enter". `console_line`: `y` opens the page (`webbrowser.open`) at any time, `n` says it can be done later.
 - Typing goes to the supervisor's console; `supervise()` passes lines on through the child's stdin pipe (`forward`, only when its stdin is a terminal: `CHESS_COACH_CONSOLE=1`), and the child reads them in `read_console` (end of the pipe = the supervisor died: quit, as before). Both read fd 0 with `os.read` (`stdin_lines`), not `sys.stdin`, whose buffered reader can make Python abort at exit when a daemon thread is blocked in it. The forwarder never closes the child's stdin.
 - Test: `python tests/test_reopen.py` (after build.py; a pseudo-terminal, so Linux/Mac; `BROWSER` points at a script that records the URL). Headless Chromium often skips the `pagehide` beacon, so that test passes through the 20 s time-out.
+
+## Back up and restore ("backup and restore" in both files)
+
+- "💾 Backup" in the tab bar opens `#bkov`. A backup is gzipped JSON `{app: "chess-coach", format: 1, version, created, rows: [[ns, key, value as JSON text]]}` over the `pos`, `games` and `meta` namespaces, named `chess-coach-backup-<ET date>.json.gz`.
+- Program: `GET /api/backup` (`make_backup`) and `POST /api/restore[?check=1]` (`read_backup` validates: gzip capped at 2 GB unpacked, every row's namespace, key and JSON value; `check=1` only returns a summary, which the page shows before asking). Both need `X-Chess-Coach: backup|restore` and a same-origin Origin (`_update_ok(kind)`), and are refused on the phone listener. `restore_backup` first copies the database to `backups/before-restore-<time>.db` (SQLite backup API, three kept), then replaces every row (`KV.replace_all`, one transaction), and the page reloads.
+- Browser mode writes the same file from IndexedDB (`CompressionStream`), so a backup moves between the two; there a restore adds the backup's entries over the current ones (IndexedDB has no "replace all" here). The claude.ai artifact blocks downloads, so backing up only works in a normal browser.
+- Test: `python tests/test_backup.py` (after build.py).
 
 ## Phone access (app/chess_coach.py "phone access" section + `LANUI` in the page)
 

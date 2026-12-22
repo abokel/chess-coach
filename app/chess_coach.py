@@ -31,6 +31,8 @@ import signal
 import socket
 import sqlite3
 import ssl
+import gzip
+import zlib
 import subprocess
 import sys
 import tarfile
@@ -737,6 +739,90 @@ class KV:
         with self.lock:
             return dict(self.db.execute("SELECT ns, COUNT(*) FROM kv GROUP BY ns").fetchall())
 
+    def rows(self):
+        with self.lock:
+            return self.db.execute("SELECT ns, k, v FROM kv ORDER BY ns, k").fetchall()
+
+    def copy_to(self, path):
+        """A consistent copy of the whole database (SQLite's backup API, safe while in use)."""
+        with self.lock:
+            dst = sqlite3.connect(path)
+            try:
+                self.db.backup(dst)
+            finally:
+                dst.close()
+
+    def replace_all(self, rows):
+        with self.lock:
+            try:
+                self.db.execute("DELETE FROM kv")
+                now = time.time()
+                self.db.executemany("INSERT OR REPLACE INTO kv (ns, k, v, updated) VALUES (?, ?, ?, ?)",
+                                    ((ns, k, v, now) for ns, k, v in rows))
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
+
+
+# ---------------------------------------------------------------- backup and restore
+# A backup is gzipped JSON: {app: "chess-coach", format: 1, version, created, rows: [[ns, key, value as JSON text]]}.
+# The page's browser mode writes the same format from IndexedDB, so a backup moves between the two.
+BACKUP_NS = ("pos", "games", "meta")
+
+
+def make_backup():
+    rows = [[ns, k, v] for ns, k, v in KVS.rows() if ns in BACKUP_NS]
+    doc = {"app": "chess-coach", "format": 1, "version": VERSION,
+           "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rows": rows}
+    return gzip.compress(json.dumps(doc, separators=(",", ":")).encode("utf-8"), 6)
+
+
+def read_backup(data):
+    """Check an uploaded backup; returns (rows, summary). Raises ValueError with a message for the page."""
+    try:
+        if data[:2] == b"\x1f\x8b":
+            d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            data = d.decompress(data, 2 << 30)  # 2 GB at most, so a tiny "zip bomb" can't fill the memory
+            if d.unconsumed_tail:
+                raise ValueError("That backup is too big.")
+        doc = json.loads(data.decode("utf-8"))
+    except ValueError as e:
+        if "too big" in str(e):
+            raise
+        raise ValueError("That file isn't a Chess Coach backup.")
+    if not isinstance(doc, dict) or doc.get("app") != "chess-coach" or doc.get("format") != 1 or not isinstance(doc.get("rows"), list):
+        raise ValueError("That file isn't a Chess Coach backup.")
+    rows, counts = [], {}
+    for r in doc["rows"]:
+        if not (isinstance(r, list) and len(r) == 3 and r[0] in BACKUP_NS and isinstance(r[1], str) and isinstance(r[2], str)
+                and 0 < len(r[1]) <= 500):
+            raise ValueError("That backup is damaged (a bad entry).")
+        try:
+            json.loads(r[2])
+        except ValueError:
+            raise ValueError("That backup is damaged (a bad value).")
+        rows.append((r[0], r[1], r[2]))
+        counts[r[0]] = counts.get(r[0], 0) + 1
+    games = sum(1 for ns, k, _ in rows if ns == "pos")
+    accounts = sorted({k for ns, k, _ in rows if ns == "games"})
+    return rows, {"created": str(doc.get("created", ""))[:30], "version": str(doc.get("version", ""))[:30],
+                  "counts": counts, "analyses": games, "accounts": len(accounts)}
+
+
+def restore_backup(rows):
+    """Replace everything saved with the backup's rows, after keeping a copy of the current database."""
+    bdir = os.path.join(DATA_DIR, "backups")
+    os.makedirs(bdir, exist_ok=True)
+    KVS.copy_to(os.path.join(bdir, "before-restore-%s.db" % time.strftime("%Y%m%d-%H%M%S")))
+    old = sorted(f for f in os.listdir(bdir) if f.startswith("before-restore-"))
+    for f in old[:-3]:  # keep the three newest
+        try:
+            os.remove(os.path.join(bdir, f))
+        except OSError:
+            pass
+    KVS.replace_all(rows)
+
 
 # ---------------------------------------------------------------- web server
 POOL = None
@@ -759,11 +845,12 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")
 
-    def _update_ok(self):
-        """Installing code must come from this app's own page. The custom header makes browsers send a
-        preflight that this server never approves, so no other website can trigger an install."""
+    def _update_ok(self, kind="update"):
+        """Installing code (or replacing or reading out all saved data) must come from this app's own page. The
+        custom header makes browsers send a preflight that this server never approves, so no other website can
+        trigger it."""
         origin = self.headers.get("Origin")
-        return self.headers.get("X-Chess-Coach") == "update" and \
+        return self.headers.get("X-Chess-Coach") == kind and \
             (origin is None or origin in ("http://127.0.0.1:%d" % PORT, "http://localhost:%d" % PORT))
 
     def _install(self, source):
@@ -825,6 +912,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"version": VERSION, "data": DATA_DIR, "repo": UPDATE_REPO if repo_ok(UPDATE_REPO) else "",
                                     "found": {"version": f[1], "file": os.path.basename(f[0])} if f else None,
                                     "online": {"version": o["version"], "notes": o["notes"]} if o else None})
+        if path == "/api/backup":
+            if not self._update_ok("backup") or not KVS:
+                return self._json(403, {"error": "forbidden"})
+            data = make_backup()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/gzip")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", 'attachment; filename="chess-coach-backup-%s.json.gz"' % time.strftime("%Y-%m-%d"))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path.startswith("/api/kvkeys/"):
             ns = path[len("/api/kvkeys/"):]
             if ns not in KV_NAMESPACES:
@@ -877,6 +976,20 @@ class Handler(BaseHTTPRequestHandler):
             elif req.get("on") is False:
                 lan_stop()
             return self._json(200, lan_state())
+        if path == "/api/restore":
+            # ?check=1 only reads the backup and says what is in it; without it, everything saved is replaced
+            if not self._update_ok("restore") or not KVS:
+                return self._json(403, {"error": "forbidden"})
+            try:
+                rows, summary = read_backup(self._body(1 << 30))
+                if "check=1" not in (urllib.parse.urlsplit(self.path).query or ""):
+                    restore_backup(rows)
+                    summary["restored"] = True
+                return self._json(200, summary)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception as e:
+                return self._json(500, {"error": "Restoring failed: %s" % e})
         if path == "/api/alive":
             try:
                 req = json.loads(self._body(1024) or b"{}")
@@ -1180,7 +1293,7 @@ button{margin-top:14px;width:100%%;min-height:48px;border:0;border-radius:8px;ba
 
 class LanHandler(Handler):
     """The phone listener: the same app, behind the access code."""
-    LAN_ONLY_LOCAL = ("/api/update/install", "/api/update/upload", "/api/lan", "/api/alive")
+    LAN_ONLY_LOCAL = ("/api/update/install", "/api/update/upload", "/api/lan", "/api/alive", "/api/backup", "/api/restore")
 
     def _host_ok(self):
         return True  # any address of this computer; the access code protects it instead
