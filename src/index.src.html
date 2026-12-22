@@ -541,6 +541,8 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lmoves{display:flex;flex-wrap:wrap;gap:2px 4px;margin:10px 0;font-size:15px;line-height:1.9}
 .lmoves button{border:0;background:none;color:inherit;font:inherit;padding:0 5px;border-radius:5px;cursor:pointer}
 .lmoves button.on{background:var(--acc);color:#fff}
+.plrated{display:flex;align-items:center;gap:10px;min-height:34px;margin:8px 0 0;font-size:15px}.plrated:empty{display:none}.plrated .dot{width:26px;height:26px;font-size:13px;flex:none}.plrated .sub{color:var(--mute)}
+#plmoves .dot{width:16px;height:16px;font-size:9px;margin:0 2px 0 -2px;vertical-align:1px}
 .lmoves button.fut{color:var(--mute)}
 .lmoves .n{color:var(--mute);padding-left:4px}
 .lancard{max-width:760px;margin:0 auto}
@@ -809,12 +811,13 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
 <section id="play" class="playov" hidden aria-label="Play against Stockfish">
   <div class="card trainer playcard">
-    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><label class="small plvl"><input type="checkbox" id="plevon" checked> Eval bar</label><button class="btn" id="plexit">Close</button></div>
+    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><label class="small plvl"><input type="checkbox" id="plevon" checked> Eval bar</label><label class="small plvl"><input type="checkbox" id="plrate" checked> Rate moves</label><button class="btn" id="plexit">Close</button></div>
     <div class="tgrid">
       <div><div class="pbar" id="plside"></div><div class="bwrap" id="plwrap"><div class="evbar" id="plev"><div class="w" id="plevw"></div><span class="t" id="plevt"></span><span class="b" id="plevb"></span></div><div class="board tboard" id="plboard"></div></div></div>
       <div class="tpanel">
         <h2 id="pltitle"></h2>
         <p class="sub" id="plctx"></p>
+        <div class="plrated" id="plrated" aria-live="polite"></div>
         <div class="lmoves" id="plmoves"></div>
         <div class="tfb" id="plfb" aria-live="polite"></div>
         <div class="row" id="plbtns"></div>
@@ -3069,16 +3072,16 @@ const LEVELS = [
   { n: 'Master', d: 14, rnd: 0, p2: 0 },
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
-const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true };
-window.ChessCoach.PL = PL;
+const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map() };
+window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o);
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
 // o: {fen, me, title, ctx, goal: {type: 'mate'|'promote'|'draw', moves, onDone(ok)}, level}
 async function openPlay(o) {
-  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && sv.bar === false) PL.evOn = false; }
+  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
-    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null });
-  $('plevon').checked = PL.evOn;
+    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map() });
+  $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
   PL.level = o.goal ? LEVELS.length - 1 : PL.lvl;
   $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal;
   $('plmode').textContent = o.goal ? 'Endgame drill' : 'Play vs Stockfish';
@@ -3097,13 +3100,19 @@ function plMovesHtml() {
   const h = PL.b.history(), fm = +PL.start.split(' ')[5] || 1, blackFirst = PL.start.split(' ')[1] === 'b';
   return h.map((san, k) => {
     const j = k + (blackFirst ? 1 : 0), n = fm + Math.floor(j / 2);
-    return (j % 2 === 0 ? `<span class="n">${n}.</span>` : k === 0 ? `<span class="n">${n}...</span>` : '') + `<span class="m${k === h.length - 1 ? ' on' : ''}">${esc(san)}</span>`;
+    const rt = PL.rateOn && PL.rated.get(k);
+    return (j % 2 === 0 ? `<span class="n">${n}.</span>` : k === 0 ? `<span class="n">${n}...</span>` : '') + `<span class="m${k === h.length - 1 ? ' on' : ''}">${esc(san)}</span>` + (rt && rt.cls ? dot(rt.cls) : '');
   }).join('') || '<span class="small">Moves appear here as you play them.</span>';
 }
 function renderPlay() {
   if (!PL.on) return;
-  const b = PL.b, last = b.history({ verbose: true }).slice(-1)[0], turn = b.turn();
-  $('plboard').innerHTML = boardHtml({ fen: b.fen(), hl: PL.hl.length ? PL.hl : last ? [last.from, last.to] : [], arrows: PL.arrows, sel: PL.sel, dots: PL.dots }, PL.me === 'b');
+  const b = PL.b, hist = b.history({ verbose: true }), last = hist[hist.length - 1], turn = b.turn();
+  // the rating of your latest move, as a badge on its square while nothing else has moved there
+  const myI = PL.rateOn ? plLastMine() : -1, rt = myI >= 0 ? PL.rated.get(myI) : null;
+  const badge = rt && rt.cls && !(last && myI < hist.length - 1 && last.to === hist[myI].to) ? { sq: hist[myI].to, cls: rt.cls } : null;
+  $('plboard').innerHTML = boardHtml({ fen: b.fen(), hl: PL.hl.length ? PL.hl : last ? [last.from, last.to] : [], arrows: PL.arrows, sel: PL.sel, dots: PL.dots, badge }, PL.me === 'b');
+  $('plrated').innerHTML = myI < 0 || !rt ? '' : rt.cls ? plRatedHtml(rt) : `<span class="sub">Rating ${esc(hist[myI].san)}…</span>`;
+  if (PL.rateOn && !PL.over && turn === PL.me) plAnalyze(b.fen()); // ready before you move
   $('plwrap').classList.toggle('noev', !PL.evOn);
   if (PL.evOn) { paintEval(['plev', 'plevw', 'plevt', 'plevb'], PL.barEv, PL.me === 'b'); plEval(); }
   const g = PL.goal;
@@ -3126,14 +3135,54 @@ async function plEval() {
   if (b.isCheckmate()) ev = { mate: 0, winner: b.turn() === 'w' ? 'b' : 'w' };
   else if (b.isDraw()) ev = { draw: true };
   else {
-    try {
-      const engs = await getEngines(() => {}), r = await engs[engs.length - 1].evalPos(fen, [], b.turn(), plDepth(16));
-      if (r) ev = r.best.ev;
-    } catch {}
+    const r = await plAnalyze(fen);
+    if (r && r.best) ev = r.best.ev;
   }
   if (!PL.on || PL.barFen !== fen || PL.b.fen() !== fen || !ev) return;
   PL.barEv = ev;
   paintEval(['plev', 'plevw', 'plevt', 'plevb'], ev, PL.me === 'b');
+}
+// Rating your moves: every position gets one depth-16 search (2 lines) on the last engine, shared with the
+// eval bar (PL.an: fen -> promise of {ev, best, second}), and the game so far goes through Core.classifyGame,
+// the same labels as the review. PL.rated: ply -> {cls, loss, bestSan} (or {} while it is being rated).
+function plAnalyze(fen) {
+  let p = PL.an.get(fen);
+  if (p) return p;
+  const b = new Chess(fen);
+  if (b.isCheckmate()) p = Promise.resolve({ ev: { mate: 0, winner: b.turn() === 'w' ? 'b' : 'w' }, best: null, second: null, depth: 0 });
+  else if (b.isDraw()) p = Promise.resolve({ ev: { draw: true, cp: 0 }, best: null, second: null, depth: 0 });
+  else {
+    const map = PL.an;
+    p = getEngines(() => {}).then(engs => engs[engs.length - 1].evalPos(fen, [], b.turn(), plDepth(16)))
+      .then(r => { if (!r && map.get(fen) === p) map.delete(fen); return r || null; }, () => { if (map.get(fen) === p) map.delete(fen); return null; });
+  }
+  PL.an.set(fen, p);
+  return p;
+}
+// index of your latest move in the game's history, or -1
+function plLastMine() {
+  const h = PL.b.history({ verbose: true });
+  for (let k = h.length - 1; k >= 0; k--) if (h[k].color === PL.me) return k;
+  return -1;
+}
+function plRatedHtml(rt) {
+  const C = CL[rt.cls], good = ['brilliant', 'great', 'best', 'book'].includes(rt.cls);
+  return `${dot(rt.cls)}<span><b>${esc(rt.san)}</b> ${C.t}${rt.cls === 'brilliant' || rt.cls === 'great' ? '!' : '.'}`
+    + (!good && rt.bestSan ? ` <span class="sub">Best was ${esc(rt.bestSan)}${rt.loss >= 1 ? ` (${Math.round(rt.loss)}% win chance lost)` : ''}.</span>` : '') + '</span>';
+}
+async function plRate(i) {
+  const gen = PL.gen, hist = PL.b.history({ verbose: true }).slice(0, i + 1), mv = hist[i];
+  if (!mv || !PL.rateOn) return;
+  PL.rated.set(i, {});
+  const pos = await Promise.all([PL.start, ...hist.map(m => m.after)].map(plAnalyze));
+  const now = PL.b.history({ verbose: true })[i];
+  if (gen !== PL.gen || !PL.on || !now || now.after !== mv.after) return; // taken back or a new game
+  if (pos.some(p => !p)) { PL.rated.delete(i); renderPlay(); return; }
+  const r = Core.classifyGame(hist, pos)[i], P = pos[i];
+  let bestSan = null;
+  if (P.best) try { const bb = new Chess(mv.before), u = P.best.uci; bestSan = bb.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }).san; } catch {}
+  PL.rated.set(i, { cls: r.cls, loss: r.loss, san: mv.san, bestSan: bestSan === mv.san ? null : bestSan });
+  renderPlay();
 }
 function plEnd(text, ok) {
   PL.over = { text, ok }; PL.thinking = false;
@@ -3156,6 +3205,7 @@ function plMove(from, to) {
   const b = PL.b; let m;
   try { m = b.move({ from, to, promotion: 'q' }); } catch { renderPlay(); return; }
   PL.mine++; PL.arrows = []; PL.hl = []; PL.msg = '';
+  if (PL.rateOn) plRate(b.history().length - 1);
   if (plCheck(m)) return;
   const g = PL.goal;
   if (g && g.type === 'mate' && PL.mine >= g.moves) return plEnd(`Out of moves: no mate within ${g.moves}. Try a faster plan.`, false);
@@ -3221,6 +3271,7 @@ $('plbtns').addEventListener('click', async e => {
   else if (k === 'undo') {
     PL.gen++; PL.thinking = false;
     if (PL.b.turn() !== PL.me) PL.b.undo(); else { PL.b.undo(); PL.b.undo(); }
+    for (const k of [...PL.rated.keys()]) if (k >= PL.b.history().length) PL.rated.delete(k);
     PL.mine = Math.max(0, PL.mine - 1); PL.undos++; PL.arrows = []; PL.hl = []; PL.sel = null; PL.dots = []; PL.msg = 'Move taken back.';
     renderPlay();
   } else if (k === 'hint') {
@@ -3237,9 +3288,14 @@ $('plbtns').addEventListener('click', async e => {
     await showTab('review'); analyze(); window.scrollTo(0, 0);
   }
 });
-const plSave = () => Store.put('meta', 'play', { level: PL.lvl, bar: PL.evOn }).catch(() => {});
+const plSave = () => Store.put('meta', 'play', { level: PL.lvl, bar: PL.evOn, rate: PL.rateOn }).catch(() => {});
 $('pllevel').addEventListener('change', e => { PL.level = PL.lvl = +e.target.value; plSave(); renderPlay(); });
 $('plevon').addEventListener('change', e => { PL.evOn = e.target.checked; PL.barFen = null; plSave(); renderPlay(); });
+$('plrate').addEventListener('change', e => {
+  PL.rateOn = e.target.checked; plSave();
+  if (PL.rateOn && PL.on) { const k = plLastMine(); if (k >= 0 && !PL.rated.has(k)) plRate(k); }
+  renderPlay();
+});
 $('plexit').addEventListener('click', closePlay);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && PL.on) closePlay(); });
 $('playhere').addEventListener('click', () => {

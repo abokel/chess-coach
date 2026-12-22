@@ -198,8 +198,18 @@ async def run(url):
         await pg.click(f'#plboard [data-sq="{u[:2]}"]'); await pg.click(f'#plboard [data-sq="{u[2:4]}"]')
         await pg.wait_for_function("ChessCoach.PL.b.history().length === 3 && !ChessCoach.PL.thinking", timeout=30000)
         check(True, "a move against Stockfish gets a reply")
+        await pg.wait_for_function("ChessCoach.PL.rated.get(1) && ChessCoach.PL.rated.get(1).cls", timeout=60000)
+        cls = await pg.evaluate("ChessCoach.PL.rated.get(1).cls"); rtxt = await pg.inner_text("#plrated")
+        check(cls in ("best", "book", "excellent", "great", "brilliant", "good") and await pg.locator("#plmoves .dot").count() == 1 and rtxt.strip() != "", f"your move is rated ({cls}: {rtxt.strip()})")
         await pg.click('[data-pl="undo"]'); await pg.wait_for_timeout(100)
         check(await pg.evaluate("ChessCoach.PL.b.history().length") == 1, "take back undoes your move and the reply")
+        check(await pg.evaluate("ChessCoach.PL.rated.size") == 0 and await pg.locator("#plmoves .dot").count() == 0, "taking a move back removes its rating")
+        # a bad move gets a bad label: put the queen en prise from a set position
+        await pg.evaluate("ChessCoach.openPlay({fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5Q2/PPPP1PPP/RNB1KBNR w KQkq - 0 3', me: 'w', title: 'Test'})"); await pg.wait_for_timeout(200)
+        await pg.click('#plboard [data-sq="f3"]'); await pg.click('#plboard [data-sq="f7"]')
+        await pg.wait_for_function("ChessCoach.PL.rated.get(0) && ChessCoach.PL.rated.get(0).cls", timeout=60000)
+        rtxt = await pg.inner_text("#plrated")
+        check(await pg.evaluate("ChessCoach.PL.rated.get(0).cls") == "blunder" and "Best was" in rtxt and await pg.locator("#plboard .badge").count() == await pg.evaluate("ChessCoach.PL.b.history({verbose: true}).slice(-1)[0].to === 'f7' ? 0 : 1"), "a queen sacrifice for nothing is rated a blunder (" + rtxt.strip() + ")")
         await pg.click("#plexit"); await pg.click("#lexit"); await pg.wait_for_timeout(200)
         check("1 due" not in await pg.inner_text("#lpick") and await pg.locator('[data-course="caro"][aria-pressed="true"]').count() == 1, "course picker shows the courses")
         # endgame drills: mate with two rooks (following the hints), saved progress, then review the game
