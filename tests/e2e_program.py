@@ -20,8 +20,21 @@ FAKE = {BASE + "archives": json.dumps({"archives": [BASE + "2026/11", BASE + "20
         BASE + "2026/12": open(os.path.join(MOCK, "mock_m12.json")).read()}
 
 
+# lichess games of "TesterLi" (the same person's second account): 5 mock games renamed, as lichess's NDJSON
+LI = []
+for k, g in enumerate(json.load(open(os.path.join(MOCK, "mock_m11.json")))["games"][:5]):
+    LI.append({"id": "lichtst%d" % k, "variant": "standard", "speed": "rapid", "createdAt": g["end_time"] * 1000 + 3600000,
+               "players": {"white": {}, "black": {}}, "pgn": g["pgn"].replace('[Site "Chess.com"]', '[Site "https://lichess.org/lichtst%d"]' % k).replace('"Tester"', '"TesterLi"')})
+LI.sort(key=lambda g: -g["createdAt"])
+
+
 async def fake_fetch(route):
     url = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["url"][0]
+    if url.startswith("https://lichess.org/api/games/user/TesterLi?"):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        gs = [g for g in LI if g["createdAt"] >= int(q.get("since", ["0"])[0]) and g["createdAt"] <= int(q.get("until", ["99999999999999"])[0])][:int(q.get("max", ["300"])[0])]
+        await route.fulfill(status=200, headers={"Content-Type": "application/x-ndjson"}, body="".join(json.dumps(g) + "\n" for g in gs))
+        return
     body = FAKE.get(url)
     await route.fulfill(status=200 if body else 404, headers={"Content-Type": "application/json"}, body=body or "{}")
 
@@ -289,6 +302,20 @@ async def run(url):
         await pg.wait_for_timeout(1500)
         check(await pg.locator("#glist button").count() == 82, "saved games are still there after the update")
         check(await pg.locator("#updbar").is_hidden(), "no update offered once installed")
+        # chess.com + lichess together, with a different lichess username; each site's games are saved separately
+        await pg.click("#t-review"); await pg.select_option("#site", "both"); await pg.wait_for_timeout(100)
+        check(await pg.locator("#user2").is_visible() and await pg.inner_text("#userlab") == "chess.com username", "chess.com + lichess shows a lichess username field")
+        await pg.fill("#user2", "TesterLi"); await pg.wait_for_timeout(700)
+        check(await pg.locator("#glist button").count() == 82, "the combined account starts with the saved chess.com games")
+        await pg.evaluate("document.getElementById('gstatus').textContent = ''")
+        await pg.click("#gload")
+        await pg.wait_for_function("document.getElementById('gstatus').textContent.includes('saved')", timeout=30000)
+        gl = await pg.inner_text("#glist")
+        check(await pg.locator("#glist button").count() == 87 and "TesterLi" not in gl and "Tester " not in gl, "lichess games are added and the user is recognised under both names (" + await pg.inner_text("#gstatus") + ")")
+        await pg.reload(); await pg.wait_for_timeout(1500)
+        check(await pg.input_value("#site") == "both" and await pg.input_value("#user2") == "TesterLi" and await pg.locator("#glist button").count() == 87, "the combined account is remembered")
+        await pg.select_option("#site", "chesscom"); await pg.wait_for_timeout(700)
+        check(await pg.locator("#glist button").count() == 82 and await pg.locator("#user2").is_hidden(), "the chess.com account alone keeps only its games")
         # analysis board: Stockfish's top lines, follow a line, grow the tree, set up a position
         await pg.click("#t-analysis"); await pg.wait_for_timeout(300)
         await pg.select_option("#andepth", "12")

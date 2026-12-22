@@ -61,8 +61,9 @@ body.ontab-analysis .acct{display:none}
 .acct input{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:16px;color:var(--ink);width:14em;max-width:100%}
 </style>
 <div class="acct"><div class="in">
-  <label>Site<select id="site"><option value="chesscom">chess.com</option><option value="lichess">lichess</option></select></label>
-  <label>Your username<input type="text" id="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Site<select id="site"><option value="chesscom">chess.com</option><option value="lichess">lichess</option><option value="both">chess.com + lichess</option></select></label>
+  <label><span id="userlab">Your username</span><input type="text" id="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label id="user2w" hidden>lichess username<input type="text" id="user2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="same as chess.com"></label>
   <label>Time control<select id="tcf"><option value="">Any</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="classical">Classical</option><option value="daily">Daily / correspondence</option></select></label>
   <label>Opponents<select id="oppf"><option value="">Everyone</option><option value="people">People only</option><option value="bots">Bots only</option></select></label>
 </div></div>
@@ -1524,7 +1525,7 @@ const savedAtLeast = (id, d) => (SAVED.get(id) || []).filter(x => x >= d);
 let SPEED = {};
 
 // ---------- your games: saved per account, fetched only when new ----------
-const STORE = { key: '', items: new Map(), order: [], olderDone: false, file: false };
+const STORE = { key: '', items: new Map(), order: [], olderDone: false, file: false, parts: [] };
 const R = { games: new Map(), user: '' }; // id -> { game, pos, sum, item }
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 const hdr = (pgn, k) => { const m = new RegExp(`\\[${k} "([^"]*)"\\]`).exec(pgn); return m ? m[1] : ''; };
@@ -1559,20 +1560,54 @@ function itemFromPgn(pgn, extra = {}) {
   isBot(it);
   return it;
 }
-function account() { return { site: $('site').value, user: $('user').value.trim(), tcf: $('tcf').value }; }
-const acctKey = () => account().site + '|' + account().user.toLowerCase();
+// The account: one site, or chess.com + lichess together ("both"), each with its own username (the lichess
+// one defaults to the chess.com one). parts: the sites to fetch from, each saved under its own games/<site>|<user>
+// key, so a combined account reuses the games each site already has. names: every username, lower case.
+const SITE_PRE = { chesscom: 'c:', lichess: 'l:' };
+function account() {
+  const site = $('site').value, u1 = $('user').value.trim(), u2 = $('user2').value.trim() || u1;
+  const parts = (site === 'both' ? [{ site: 'chesscom', user: u1 }, { site: 'lichess', user: u2 }] : [{ site, user: u1 }]).filter(p => p.user);
+  const names = [...new Set(parts.map(p => p.user.toLowerCase()))];
+  const user = site === 'both' && u1 && u2.toLowerCase() !== u1.toLowerCase() ? u1 + ' / ' + u2 : u1;
+  return { site, user, names, parts, tcf: $('tcf').value };
+}
+const partKey = p => p.site + '|' + p.user.toLowerCase();
+const acctKey = () => { const a = account(); return a.site === 'both' ? 'both|' + a.parts.map(partKey).join('|') : a.site + '|' + a.user.toLowerCase(); };
+// training progress: a combined account keeps the chess.com account's
+const trainKey = () => { const a = account(); return a.parts.length ? partKey(a.parts[0]) : acctKey(); };
+const isMine = (name, names) => names.includes((name || '').toLowerCase());
+function showSiteFields() {
+  const both = $('site').value === 'both';
+  $('user2w').hidden = !both; $('userlab').textContent = both ? 'chess.com username' : 'Your username';
+}
 async function openAccount() {
   const key = acctKey();
   if (STORE.key === key && !STORE.file) return;
-  Object.assign(STORE, { key, items: new Map(), order: [], olderDone: false, file: false });
-  if (!account().user) return;
-  Store.put('meta', 'account', { site: account().site, user: account().user });
-  const saved = await Store.get('games', key);
-  if (saved && STORE.key === key) { addItems(saved.items || []); STORE.olderDone = !!saved.olderDone; }
+  const a = account();
+  Object.assign(STORE, { key, items: new Map(), order: [], olderDone: false, file: false, parts: a.parts.map(p => ({ ...p, key: partKey(p), pre: SITE_PRE[p.site], done: false })) });
+  if (!a.user) return;
+  Store.put('meta', 'account', { site: a.site, user: $('user').value.trim(), user2: $('user2').value.trim() });
+  const saved = await Promise.all(STORE.parts.map(p => Store.get('games', p.key)));
+  if (STORE.key !== key) return;
+  saved.forEach((sv, k) => { if (sv) { addItems(sv.items || []); STORE.parts[k].done = !!sv.olderDone; } });
+  syncDone();
+}
+const syncDone = () => { if (!STORE.file) STORE.olderDone = STORE.parts.every(p => p.done); };
+// which part a saved game belongs to: fetched games by their site, imported ones to every part whose username
+// plays in it (the first part when none does)
+function partItems(p) {
+  const all = STORE.order.map(id => STORE.items.get(id));
+  if (STORE.parts.length < 2) return all;
+  const first = p === STORE.parts[0];
+  return all.filter(it => {
+    if (!it.imp) return it.id.startsWith(p.pre);
+    const me = n => (n || '').toLowerCase() === p.user.toLowerCase();
+    return me(it.white) || me(it.black) || (first && !STORE.parts.some(q => isMine(it.white, [q.user.toLowerCase()]) || isMine(it.black, [q.user.toLowerCase()])));
+  });
 }
 async function saveAccount() {
   if (STORE.file || !account().user || STORE.key !== acctKey()) return;
-  await Store.put('games', STORE.key, { items: STORE.order.map(id => STORE.items.get(id)), olderDone: STORE.olderDone, saved: Date.now() });
+  await Promise.all(STORE.parts.map(p => Store.put('games', p.key, { items: partItems(p), olderDone: p.done, saved: Date.now() })));
 }
 // games saved before dates were shown in Eastern Time: convert the ones with a real end time
 function etItem(it) {
@@ -1588,9 +1623,16 @@ function filtered() {
   return STORE.order.map(id => STORE.items.get(id)).filter(it => (!t || normTc(it.tc) === t) && (!o || (o === 'bots') === isBot(it)));
 }
 // Fetching pages from the newest and oldest *fetched* game; imported games can be any age.
-const fetchedTs = () => STORE.order.map(id => STORE.items.get(id)).filter(it => !it.imp).map(it => it.ts || 0);
-const newestTs = () => { const t = fetchedTs(); return t.length ? t[0] : 0; };
-const oldestTs = () => { const t = fetchedTs(); return t.length ? t[t.length - 1] : 0; };
+// pre: only one site's games ('c:' chess.com, 'l:' lichess), '' for all.
+const fetchedTs = (pre = '') => STORE.order.map(id => STORE.items.get(id)).filter(it => !it.imp && it.id.startsWith(pre)).map(it => it.ts || 0);
+const newestTs = pre => { const t = fetchedTs(pre); return t.length ? t[0] : 0; };
+const oldestTs = pre => { const t = fetchedTs(pre); return t.length ? t[t.length - 1] : 0; };
+// Games newer than this are complete in the merged list: the newest "oldest fetched game" of the sites that
+// still have older games (Infinity while one has none fetched yet, 0 when every site is fetched to the end).
+function completeSince() {
+  const open = STORE.parts.filter(p => !p.done);
+  return open.length ? Math.max(...open.map(p => oldestTs(p.pre) || Infinity)) : 0;
+}
 
 // Add games from .pgn files to the current account's saved games (kept, and used by reports).
 async function importPgnFiles(files) {
@@ -1600,8 +1642,8 @@ async function importPgnFiles(files) {
   if (!account().user) { $('user').value = guessUser(items); }
   clearTimeout(acctT);
   await openAccount();
-  const u = account().user.toLowerCase();
-  const mine = items.filter(it => (it.white || '').toLowerCase() === u || (it.black || '').toLowerCase() === u);
+  const names = account().names;
+  const mine = items.filter(it => isMine(it.white, names) || isMine(it.black, names));
   const seen = new Set(), fresh = mine.filter(it => !STORE.items.has(it.id) && !seen.has(it.id) && seen.add(it.id));
   addItems(fresh);
   await saveAccount();
@@ -1631,8 +1673,8 @@ const ccItem = g => itemFromPgn(g.pgn, { id: 'c:' + g.url, url: g.url, tc: g.tim
 const ccMonths = async user => ((await getJSON(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`)).archives || []);
 const ccMonth = async url => ((await getJSON(url)).games || []).filter(g => g.rules === 'chess' && g.pgn).map(ccItem);
 const monthKey = ts => { const d = new Date(ts); return d.getUTCFullYear() + '/' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
-async function ccNewer(user, say) {
-  const months = await ccMonths(user), newest = newestTs();
+async function ccNewer(p, say) {
+  const months = await ccMonths(p.user), newest = newestTs('c:');
   let added = 0;
   for (let mi = months.length - 1; mi >= 0; mi--) {
     say && say(`Checking chess.com for new games (${months[mi].slice(-7)})…`);
@@ -1640,13 +1682,13 @@ async function ccNewer(user, say) {
     const fresh = games.filter(it => it.ts > newest && !STORE.items.has(it.id));
     addItems(fresh); added += fresh.length;
     if (newest && games.some(it => it.ts <= newest)) break; // reached games we already had
-    if (!newest && fetchedTs().length >= 50) break;           // first visit: start with the latest ~50
-    if (mi === 0) STORE.olderDone = true;
+    if (!newest && fetchedTs('c:').length >= 50) break;       // first visit: start with the latest ~50
+    if (mi === 0) p.done = true;
   }
   return added;
 }
-async function ccOlder(user, want, say) {
-  const months = await ccMonths(user), oldest = oldestTs();
+async function ccOlder(p, want, say) {
+  const months = await ccMonths(p.user), oldest = oldestTs('c:');
   let mi = months.length - 1;
   if (oldest) { const k = monthKey(oldest); const j = months.findIndex(u => u.endsWith(k)); if (j >= 0) mi = j; }
   let added = 0;
@@ -1655,7 +1697,7 @@ async function ccOlder(user, want, say) {
     const fresh = (await ccMonth(months[mi])).filter(it => (!oldest || it.ts < oldest) && !STORE.items.has(it.id));
     addItems(fresh); added += fresh.length;
   }
-  if (mi < 0) STORE.olderDone = true;
+  if (mi < 0) p.done = true;
   return added;
 }
 // lichess: one streamed request, newest first
@@ -1687,9 +1729,9 @@ async function liStream(user, params, say) {
   } else (await r.text()).split('\n').forEach(add);
   return { items, got, last };
 }
-async function liNewer(user, say) {
-  const newest = newestTs();
-  if (!newest) { const { items, got } = await liStream(user, 'max=50', say); addItems(items); if (got < 50) STORE.olderDone = true; return items.length; }
+async function liNewer(p, say) {
+  const user = p.user, newest = newestTs('l:');
+  if (!newest) { const { items, got } = await liStream(user, 'max=50', say); addItems(items); if (got < 50) p.done = true; return items.length; }
   let added = 0, until = 0;
   for (let guard = 0; guard < 20; guard++) {
     const { items, got, last } = await liStream(user, `max=300&since=${newest + 1}` + (until ? `&until=${until}` : ''), say);
@@ -1699,27 +1741,31 @@ async function liNewer(user, say) {
   }
   return added;
 }
-async function liOlder(user, want, say) {
-  const oldest = oldestTs();
-  const { items, got } = await liStream(user, `max=${want}` + (oldest ? `&until=${oldest - 1}` : ''), say);
+async function liOlder(p, want, say) {
+  const oldest = oldestTs('l:');
+  const { items, got } = await liStream(p.user, `max=${want}` + (oldest ? `&until=${oldest - 1}` : ''), say);
   const fresh = items.filter(it => !STORE.items.has(it.id)); addItems(fresh);
-  if (got < want) STORE.olderDone = true;
+  if (got < want) p.done = true;
   return fresh.length;
 }
+// a failed fetch remembers which site and username it was for (fetchError names them)
+async function onPart(p, f) { try { return await f(); } catch (e) { if (e && typeof e === 'object') { e.site = p.site; e.user = p.user; } throw e; } }
 async function refreshGames(say) {
   await openAccount();
   if (STORE.file) return 0;
-  const { site, user } = account();
-  const n = site === 'chesscom' ? await ccNewer(user, say) : await liNewer(user, say);
-  await saveAccount();
+  let n = 0;
+  try { for (const p of STORE.parts) n += await onPart(p, () => p.site === 'chesscom' ? ccNewer(p, say) : liNewer(p, say)); }
+  finally { syncDone(); await saveAccount(); }
   return n;
 }
+// Older games from the site whose fetched games reach back the least, so the merged list stays complete.
 async function loadOlder(want, say) {
   await openAccount();
   if (STORE.file || STORE.olderDone) return 0;
-  const { site, user } = account();
-  const n = site === 'chesscom' ? await ccOlder(user, want, say) : await liOlder(user, want, say);
-  await saveAccount();
+  const p = STORE.parts.filter(q => !q.done).sort((a, b) => (oldestTs(b.pre) || Infinity) - (oldestTs(a.pre) || Infinity))[0];
+  let n = 0;
+  try { n = await onPart(p, () => p.site === 'chesscom' ? ccOlder(p, want, say) : liOlder(p, want, say)); }
+  finally { syncDone(); await saveAccount(); }
   return n;
 }
 // Report time frame (#rspan): the past week, month (30 days) or year (365 days), or 0 for the latest games.
@@ -1733,18 +1779,20 @@ async function ensureItems(n, say, since = 0) {
   let offline = null;
   try { await refreshGames(say); } catch (e) { if (!STORE.order.length || (e && e.code === 404)) throw e; offline = e; }
   // fetch older games until there are n, or (with a time frame) until the fetched games reach back past it
-  const more = () => since ? pickItems(filtered(), n, since).length < n && (!oldestTs() || oldestTs() >= since) : filtered().length < n;
-  for (let guard = 0; !offline && more() && !STORE.olderDone && guard < 300; guard++) {
+  // (counting only games newer than completeSince(): with two sites, older ones may still be missing in between)
+  const have = () => { const c = completeSince(); return filtered().filter(it => (it.ts || 0) >= Math.max(c, since)).length; };
+  const more = () => !STORE.olderDone && !(since && completeSince() < since) && have() < n;
+  for (let guard = 0; !offline && more() && guard < 300; guard++) {
     const before = STORE.order.length;
-    try { await loadOlder(Math.max(100, n - filtered().length), say); } catch (e) { offline = e; break; }
+    try { await loadOlder(Math.max(100, n - have()), say); } catch (e) { offline = e; break; }
     if (STORE.order.length === before && STORE.olderDone) break;
   }
   ensureItems.offline = offline;
   return pickItems(filtered(), n, since);
 }
 function fetchError(e) {
-  const site = $('site').value === 'chesscom' ? 'chess.com' : 'lichess';
-  if (e && e.code === 404) return `No player called "${esc(account().user)}" was found on ${site}.`;
+  const s = (e && e.site) || $('site').value, site = s === 'chesscom' ? 'chess.com' : s === 'lichess' ? 'lichess' : 'chess.com or lichess';
+  if (e && e.code === 404) return `No player called "${esc((e && e.user) || account().user)}" was found on ${site}.`;
   if (e instanceof TypeError) return APP ? `Couldn't reach ${site}. Check your internet connection.` : `Couldn't reach ${site}. Inside Claude this page has no internet access: use the Chess Coach program, or load a .pgn of your games.`;
   return 'Fetching failed: ' + esc(e && e.message || e);
 }
@@ -1769,12 +1817,12 @@ function estimate() {
   const table = APP ? { 8: 0.5, 10: 1.1, 12: 2.2, 14: 5, 16: 13, 18: 29 } : { 8: 4, 10: 7, 12: 13, 14: 25 };
   const sp = SPEED[d];
   const perGame = sp && sp.e ? sp.s * sp.e / e : (table[d] || 5) * 1.25 / e;
-  const user = account().user.toLowerCase();
+  const names = account().names;
   const since = spanSince();
-  const mine = pickItems(filtered().filter(it => !user || it.white.toLowerCase() === user || it.black.toLowerCase() === user), n, since);
+  const mine = pickItems(filtered().filter(it => !names.length || isMine(it.white, names) || isMine(it.black, names)), n, since);
   const saved = mine.filter(it => savedAtLeast(it.id, d).length).length;
   // with a time frame, the games already fetched; older ones in the frame are fetched when the report starts
-  const partial = since && mine.length < n && !STORE.olderDone && (!oldestTs() || oldestTs() >= since);
+  const partial = since && mine.length < n && !STORE.olderDone && completeSince() >= since;
   if (since && !mine.length) { $('rest').textContent = partial ? `Your games from ${SPAN_NAME[$('rspan').value]} are fetched when you build the report.` : `No games from ${SPAN_NAME[$('rspan').value]} in your list.`; return; }
   const total = since ? mine.length : n;
   const todo = Math.max(0, total - saved);
@@ -1786,7 +1834,9 @@ function estimate() {
     + (partial ? ' Older games in this time frame are fetched when you build the report.' : '');
 }
 
-async function buildReport(items, user) {
+// names: the user's usernames (one per site), lower case
+async function buildReport(items, names) {
+  const user = names.join(' / ');
   if (S.busy) await cancel(); else await stopPreload();
   await bookReady;
   const run = ++S.run; const cancelled = () => S.run !== run;
@@ -1794,8 +1844,7 @@ async function buildReport(items, user) {
   R.games.clear(); R.user = user;
   await loadTrain();
   const depth = +$('rdepth').value;
-  const u = user.toLowerCase();
-  const mine = items.filter(it => it.white.toLowerCase() === u || it.black.toLowerCase() === u);
+  const mine = items.filter(it => isMine(it.white, names) || isMine(it.black, names));
   let lastRender = 0;
   try {
     if (!mine.length) { rstatus(`None of those games list "${esc(user)}" as White or Black. Check the username.`, 'err'); return; }
@@ -1870,7 +1919,7 @@ async function buildReport(items, user) {
       }
       rprogress((gi + 1) / mine.length);
       const res = Core.classifyGame(game.moves, pos);
-      const sum = Profile.summarize(game, pos, res, user, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: isBot(it), ts: it.et ? it.ts : 0 });
+      const sum = Profile.summarize(game, pos, res, names, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: isBot(it), ts: it.et ? it.ts : 0 });
       R.games.set(it.id, { game, pos, sum, item: it });
       if (performance.now() - lastRender > 1500) { renderReport(); renderPicker(); lastRender = performance.now(); }
     }
@@ -1901,9 +1950,10 @@ function setBusy(b) {
 }
 
 const pct = v => (v == null ? '–' : v.toFixed(1));
+// user: a username or a list of them
 function userResult(it, user) {
-  const u = (user || '').toLowerCase();
-  const col = it.white.toLowerCase() === u ? 'w' : it.black.toLowerCase() === u ? 'b' : null;
+  const us = [].concat(user || []).map(x => String(x).toLowerCase());
+  const col = isMine(it.white, us) ? 'w' : isMine(it.black, us) ? 'b' : null;
   const r = it.result;
   if (!col || !r || r === '*') return { col, res: null };
   if (r === '1/2-1/2') return { col, res: 'draw' };
@@ -2533,7 +2583,7 @@ const MODS = [
 const TRAIN = { pool: {}, by: new Map(), data: null, key: '', active: null };
 const todayStr = () => Core.etDate(Date.now()); // training days turn over at midnight Eastern Time
 async function loadTrain() {
-  const key = 'train:' + acctKey();
+  const key = 'train:' + trainKey();
   if (TRAIN.key === key && TRAIN.data) return;
   TRAIN.key = key;
   const d = await Store.get('meta', key);
@@ -2911,9 +2961,9 @@ $('tbtns').addEventListener('click', e => {
 $('texit').addEventListener('click', exitTraining);
 // "Retry my mistakes": the reviewed game's mistakes, misses and blunders by you, in the trainer.
 function myColor() {
-  const u = (account().user || '').toLowerCase(), h = (S.game && S.game.headers) || {};
-  if (u && (h.White || '').toLowerCase() === u) return 'w';
-  if (u && (h.Black || '').toLowerCase() === u) return 'b';
+  const names = account().names, h = (S.game && S.game.headers) || {};
+  if (isMine(h.White, names)) return 'w';
+  if (isMine(h.Black, names)) return 'b';
   return S.flip ? 'b' : 'w';
 }
 async function startRetry() {
@@ -2992,7 +3042,7 @@ function openInReview(id, ply, better) {
 // ---------- your games picker (Review tab) ----------
 function renderPicker() {
   const q = ($('gq').value || '').toLowerCase().trim();
-  const user = account().user;
+  const user = account().names;
   const rows = [];
   for (const it of filtered()) {
     const sum = R.games.get(it.id) && R.games.get(it.id).sum;
@@ -3036,7 +3086,8 @@ async function accountChanged() {
   clearTimeout(acctT);
   acctT = setTimeout(async () => { gstatus(''); await openAccount(); renderPicker(); }, 400);
 }
-for (const id of ['site', 'user']) $(id).addEventListener('input', accountChanged);
+for (const id of ['site', 'user', 'user2']) $(id).addEventListener('input', accountChanged);
+$('site').addEventListener('change', showSiteFields);
 $('tcf').addEventListener('change', renderPicker);
 $('oppf').addEventListener('change', renderPicker);
 $('gimport').addEventListener('change', async e => {
@@ -3044,7 +3095,7 @@ $('gimport').addEventListener('change', async e => {
   if (fs.length) try { await importPgnFiles(fs); } catch (err) { gstatus('Couldn\'t read that file: ' + esc(err && err.message || err), 'err'); }
 });
 (async () => {
-  if (!$('user').value.trim()) { const last = await Store.get('meta', 'account'); if (last && last.user && !$('user').value.trim()) { $('site').value = last.site; $('user').value = last.user; } }
+  if (!$('user').value.trim()) { const last = await Store.get('meta', 'account'); if (last && last.user && !$('user').value.trim()) { $('site').value = last.site; $('user').value = last.user; $('user2').value = last.user2 || ''; showSiteFields(); } }
   if ($('user').value.trim()) { await openAccount(); renderPicker(); }
 })();
 $('gload').addEventListener('click', () => loadPicker(false));
@@ -3055,7 +3106,7 @@ $('glist').addEventListener('click', e => {
   const it = STORE.items.get(b.dataset.pick); if (!it) return;
   PICK = it;
   $('pgn').value = it.pgn; $('pgn').dispatchEvent(new Event('input', { bubbles: true }));
-  S.flip = userResult(it, account().user).col === 'b';
+  S.flip = userResult(it, account().names).col === 'b';
   analyze();
   document.getElementById('board').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 });
@@ -3674,7 +3725,7 @@ $('rgo').addEventListener('click', async () => {
   renderPicker();
   if (!items.length) { rstatus($('rspan').value ? `No standard chess games from ${SPAN_NAME[$('rspan').value]} for that username and time control.` : 'No standard chess games found for that username and time control.', 'err'); return; }
   if (ensureItems.offline) rstatus(`Couldn't check for new games, so the report uses your ${items.length} saved ones.`);
-  buildReport(items, user);
+  buildReport(items, account().names);
 });
 $('rfile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
@@ -3687,11 +3738,11 @@ $('rfile').addEventListener('change', async e => {
   let user = account().user || guessUser(items);
   if (!account().user) $('user').value = user;
   clearTimeout(acctT);
-  Object.assign(STORE, { key: 'file:' + f.name, items: new Map(), order: [], olderDone: true, file: true });
+  Object.assign(STORE, { key: 'file:' + f.name, items: new Map(), order: [], olderDone: true, file: true, parts: [] });
   addItems(items);
   rstatus(`${games.length} games in the file; analyzing ${since ? `the ${items.length} from ${SPAN_NAME[$('rspan').value]}` : `the latest ${items.length}`} for ${esc(user)}.`);
   renderPicker();
-  buildReport(items, user);
+  buildReport(items, account().names.length ? account().names : [user.toLowerCase()]);
 });
 $('rstop').addEventListener('click', async () => { await cancel(); rstatus('Stopped. The report covers the games finished so far; run again to continue.'); renderReport(); });
 

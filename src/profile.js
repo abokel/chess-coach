@@ -54,8 +54,8 @@ const Profile = (() => {
   // game: from prepareGame. positions: evaluated. res: Core.classifyGame output.
   function summarize(game, positions, res, user, meta) {
     const h = game.headers;
-    const u = user.toLowerCase();
-    const color = (h.White || '').toLowerCase() === u ? 'w' : (h.Black || '').toLowerCase() === u ? 'b' : null;
+    const us = [].concat(user).map(x => String(x).toLowerCase()); // one username or several (one per site)
+    const color = us.includes((h.White || '').toLowerCase()) ? 'w' : us.includes((h.Black || '').toLowerCase()) ? 'b' : null;
     if (!color) return null;
     const R = h.Result || '*';
     const result = R === '1/2-1/2' ? 'draw' : R === '1-0' ? (color === 'w' ? 'win' : 'loss') : R === '0-1' ? (color === 'b' ? 'win' : 'loss') : null;

@@ -47,6 +47,8 @@ const black = Profile.summarize(g, D.pos, res, 'PlayerB', { id: 'g1b', pgn, ts: 
 const white = Profile.summarize(g, D.pos, res, 'PlayerA', { id: 'g1w', pgn, ts: Date.UTC(2026, 10, 3, 20, 10) });
 const ms = Date.now() - t0;
 check(black.opp === 'PlayerA' && white.opp === 'PlayerB', 'opponent names survive the summary');
+const both = Profile.summarize(g, D.pos, res, ['someoneelse', 'playerb'], { id: 'g1x', pgn, ts: Date.UTC(2026, 10, 3, 19, 30) });
+check(both && both.color === 'b' && both.opp === 'PlayerA', 'a list of usernames (one per site) finds the user');
 check(black.hasClock && black.moves.every(m => typeof m.spent === 'number'), 'time spent is read for every move');
 check(black.moves.some(m => m.fast === true) && black.moves.some(m => m.fast === false), 'quick and thought-out moves are told apart');
 check(typeof black.ev12 === 'number' && Math.abs(black.ev12 + white.ev12) < 1e-9, 'eval after move 12 is mirrored between the two sides');
