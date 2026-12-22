@@ -16,7 +16,8 @@ START IT
   into the "engine" folder. After that it starts in a second or two.
 
   The app opens in your browser. Keep the black program window open while you use it;
-  close that window to quit.
+  close that window to quit. Closed the browser tab by accident? The window notices and
+  asks; type y and press Enter there to open it again (that works any time).
 
 USE IT
   1. Put your site and username in the bar at the top.

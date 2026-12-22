@@ -877,6 +877,13 @@ class Handler(BaseHTTPRequestHandler):
             elif req.get("on") is False:
                 lan_stop()
             return self._json(200, lan_state())
+        if path == "/api/alive":
+            try:
+                req = json.loads(self._body(1024) or b"{}")
+                tabs_ping(str(req.get("id", ""))[:40], req.get("state", "open"))
+            except Exception:
+                return self._json(400, {"error": "bad request"})
+            return self._json(200, {"ok": True})
         if path == "/api/stop":
             if POOL:
                 POOL.stop()
@@ -1173,7 +1180,7 @@ button{margin-top:14px;width:100%%;min-height:48px;border:0;border-radius:8px;ba
 
 class LanHandler(Handler):
     """The phone listener: the same app, behind the access code."""
-    LAN_ONLY_LOCAL = ("/api/update/install", "/api/update/upload", "/api/lan")
+    LAN_ONLY_LOCAL = ("/api/update/install", "/api/update/upload", "/api/lan", "/api/alive")
 
     def _host_ok(self):
         return True  # any address of this computer; the access code protects it instead
@@ -1280,16 +1287,128 @@ def schedule_restart():
     threading.Timer(0.6, SERVER.shutdown).start()
 
 
+# ---------- reopening the page from the program window ----------
+# Every open tab of the page (on this computer, not phones) checks in at /api/alive every 5 s as "open" (visible)
+# or "hidden", says "frozen" when the browser freezes it and "closed" when it goes away. Closing the whole browser
+# can lose the "closed" message, so a tab that stops checking in counts as gone too. When the last tab is gone
+# for a few seconds (a reload checks back in within that time), the window offers to open it again.
+TABS = {}            # tab id -> (state, last check-in)
+TABS_LOCK = threading.Lock()
+TAB_GONE = {"open": 20, "hidden": 150}  # seconds without a check-in before a tab counts as gone (browsers slow
+                                          # down timers in hidden tabs to once a minute)
+CONSOLE = False      # True when someone can type in the program window
+REOPEN = {"seen": False, "since": None, "asked": False, "url": ""}
+
+
+def tabs_ping(tid, state):
+    if not tid:
+        return
+    with TABS_LOCK:
+        if state not in ("open", "hidden", "frozen"):
+            TABS.pop(tid, None)
+        else:
+            TABS[tid] = (state, time.time())
+        REOPEN["seen"] = True
+
+
+def tabs_open():
+    now = time.time()
+    with TABS_LOCK:
+        for tid, (state, t) in list(TABS.items()):
+            if state != "frozen" and now - t > TAB_GONE.get(state, 20):
+                del TABS[tid]
+        return len(TABS)
+
+
+def watch_tabs():
+    def run():
+        while True:
+            time.sleep(1)
+            if not REOPEN["seen"] or RESTART:
+                continue
+            if tabs_open():
+                REOPEN["since"], REOPEN["asked"] = None, False
+                continue
+            REOPEN["since"] = REOPEN["since"] or time.time()
+            if not REOPEN["asked"] and time.time() - REOPEN["since"] >= 4:
+                REOPEN["asked"] = True
+                log("")
+                log("The Chess Coach tab was closed. The program is still running.")
+                if CONSOLE:
+                    log("Open it again? Type y and press Enter (or just close this window to quit).")
+    threading.Thread(target=run, daemon=True).start()
+
+
+def console_line(line):
+    """A line typed in the program window."""
+    a = line.strip().lower()
+    if a in ("y", "yes", "o", "open"):
+        if REOPEN["url"]:
+            log("Opening " + REOPEN["url"])
+            webbrowser.open(REOPEN["url"])
+            REOPEN["asked"] = True
+    elif a in ("n", "no"):
+        log("OK. Type y and press Enter any time to open it.")
+
+
+def stdin_lines():
+    """Lines from stdin, read straight from file descriptor 0: a thread blocked inside sys.stdin's buffered reader
+    can make Python abort with a lock error when the program exits."""
+    buf = b""
+    while True:
+        try:
+            chunk = os.read(0, 1024)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            return
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            yield line + b"\n"
+
+
+def read_console(quit_at_end):
+    """Read typed lines (in the child, the supervisor passes them on through our stdin). At the end of the stream:
+    quit if it was the supervisor's pipe (it went away), otherwise just stop reading."""
+    def run():
+        for raw in stdin_lines():
+            try:
+                console_line(raw.decode("utf-8", "replace"))
+            except Exception:
+                pass
+        if quit_at_end:
+            os._exit(0)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def supervise():
     """Run the program as a child process, and start it again whenever it exits after an update (the new
     process loads the new files). Ctrl+C and closing the window stop both."""
     env = dict(os.environ, CHESS_COACH_CHILD="1")
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            env["CHESS_COACH_CONSOLE"] = "1"
+    except Exception:
+        pass
     args = [a for a in sys.argv[1:] if a != "--restart"]
     restart = False
+    cur = {}
+
+    def forward():
+        """Pass lines typed in this window on to the running child (y + Enter reopens the page)."""
+        for line in stdin_lines():  # at the end (Ctrl+C, no window): stop reading, never close the child's stdin
+            try:
+                cur["child"].stdin.write(line)
+                cur["child"].stdin.flush()
+            except Exception:
+                pass
+    if env.get("CHESS_COACH_CONSOLE"):
+        threading.Thread(target=forward, daemon=True).start()
     while True:
         # stdin is a pipe only we hold: if this process dies, the child sees it close and quits too.
-        child = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args + (["--restart"] if restart else []),
-                                 env=env, stdin=subprocess.PIPE)
+        child = cur["child"] = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args + (["--restart"] if restart else []),
+                                                env=env, stdin=subprocess.PIPE)
         if os.name != "nt":
             signal.signal(signal.SIGTERM, lambda *_: (child.terminate(), sys.exit(0)))
         try:
@@ -1305,19 +1424,8 @@ def supervise():
         restart = True
 
 
-def watch_parent():
-    """Quit if the supervisor goes away (our stdin closes)."""
-    def run():
-        try:
-            sys.stdin.buffer.read()
-        except Exception:
-            pass
-        os._exit(0)
-    threading.Thread(target=run, daemon=True).start()
-
-
 def main():
-    global POOL, KVS, ENGINE_ERROR, PORT, SERVER
+    global POOL, KVS, ENGINE_ERROR, PORT, SERVER, CONSOLE
     ap = argparse.ArgumentParser(description="Chess Coach")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--engines", type=int, default=0, help="number of engines to run in parallel (default: one per CPU core)")
@@ -1327,7 +1435,16 @@ def main():
     ap.add_argument("--no-supervisor", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if os.environ.get("CHESS_COACH_CHILD") == "1":
-        watch_parent()
+        # our stdin is the supervisor's pipe: typed lines come through it, and it closes if the supervisor dies
+        CONSOLE = os.environ.get("CHESS_COACH_CONSOLE") == "1"
+        read_console(True)
+    else:
+        try:
+            CONSOLE = bool(sys.stdin and sys.stdin.isatty())
+        except Exception:
+            CONSOLE = False
+        if CONSOLE:
+            read_console(False)
     set_data_dir(args.data or os.environ.get("CHESS_COACH_DATA") or default_data_dir())
 
     log("Chess Coach %s" % VERSION)
@@ -1388,6 +1505,10 @@ def main():
     log("Chess Coach is running at " + url)
     log("Saved data: " + DATA_DIR)
     log("Keep this window open while you use it. Close it (or press Ctrl+C) to quit.")
+    REOPEN["url"] = url
+    if CONSOLE:
+        log("Closed the tab by accident? Type y here and press Enter to open it again.")
+    watch_tabs()
     if load_settings().get("lan"):
         lan_start(wait=10 if args.restart else 0)
     if not args.no_browser and PORT != want:

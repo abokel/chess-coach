@@ -606,6 +606,89 @@ const Courses = (() => {
     ],
   };
 
+  // Decision tree: "if Black does this, play that". Each option: if (Black's choice), pgn (the moves up to and
+  // including it), play (your move, which the test checks is the course's move there), why, line (a course line
+  // to drill), next (the following question). Shown as a flowchart on the Learn tab.
+  const opt = (iff, pgn, play, why, line, next) => ({ if: iff, pgn, play, why, line, next });
+  const L1 = '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Bd6 7.Bg3';
+  LONDON.tree = { q: 'How does Black answer 1.d4?', opts: [
+    opt('1...d5', '1.d4 d5', 'Bf4', 'The London bishop comes out first, before e3 shuts it in.', 'main', { q: 'What is Black\'s second move?', opts: [
+      opt('...Nf6 (most common)', '1.d4 d5 2.Bf4 Nf6', 'e3', 'Build the pyramid: e3 backs up d4 and frees your other bishop.', 'main', { q: 'And Black\'s third move?', opts: [
+        opt('...e6 (main line)', '1.d4 d5 2.Bf4 Nf6 3.e3 e6', 'Nf3', 'Develop and watch e5, the square your knight wants later.', 'main', { q: 'What does Black do on move 4?', opts: [
+          opt('...c5, hitting d4', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5', 'c3', 'c3 adds a second guard to d4: the pyramid is complete.', 'main', { q: 'Black\'s fifth move?', opts: [
+            opt('...Nc6', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6', 'Nbd2', 'The knight goes to d2, not c3, so it backs up e4 and keeps c3 for the pawn.', 'main', { q: 'How does Black carry on?', opts: [
+              opt('...Bd6, offering a bishop trade', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Bd6', 'Bg3', 'Keep your good bishop: step back instead of trading on d6.', 'main', { q: 'Did Black castle before taking on g3?', opts: [
+                opt('Yes: Black castles (7...O-O)', L1 + ' O-O', 'Bd3', 'Black\'s king is committed to the kingside, so aim at h7. Next comes Ne5, then Qf3, Qh5 or a pawn storm.', 'main', { q: 'Black\'s eighth move?', opts: [
+                  opt('...b6, to fianchetto', L1 + ' O-O 8.Bd3 b6', 'e4', 'Strike in the centre while Black\'s bishop is still on c8.', 'main-b6'),
+                  opt('...Re8, preparing ...e5', L1 + ' O-O 8.Bd3 Re8', 'Ne5', 'Jump into e5 first, so ...e5 never comes.', 'main-re8'),
+                  opt('...Bxg3, after castling', L1 + ' O-O 8.Bd3 Bxg3', 'hxg3', 'Take toward the centre: the h-file opens straight at the castled king.', 'main-bxg3', { q: 'Black hits b2 with ...Qb6. Now?', opts: [
+                    opt('...Qb6', L1 + ' O-O 8.Bd3 Bxg3 9.hxg3 Qb6', 'Ne5', 'Ignore b2: ...Qxb2 runs into Rb1 and the queen is out of play while you attack.', 'main-bxg3-trap'),
+                  ] }),
+                ] }),
+                opt('No: Black takes first (7...Bxg3)', L1 + ' Bxg3', 'hxg3', 'Recapture with the h-pawn. With Black\'s king still in the middle, keep yours flexible: the rook already works on the h-file.', 'early-trade', { q: 'Black hits b2 with ...Qb6. Now?', opts: [
+                  opt('...Qb6, before castling', L1 + ' Bxg3 8.hxg3 Qb6', 'Qc2', 'Guard b2 with the queen. You can castle queenside later and use the open h-file.', 'early-trade'),
+                ] }),
+              ] }),
+              opt('...cxd4, opening the c-file', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 cxd4', 'exd4', 'Take back with the e-pawn: you get the e5 outpost and a half-open e-file.', 'main-cxd4'),
+              opt('...Be7, no trade offer', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Be7', 'h3', 'Give the bishop a retreat on h2, so ...Nh5 can\'t trade it off.', 'main-be7'),
+              opt('...Qb6, hitting b2 early', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nc6 6.Nbd2 Qb6', 'Rb1', 'The rook guards b2, and Black\'s queen is out of play on b6.', 'qb6-trap'),
+            ] }),
+            opt('...Qb6 at once', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Qb6', 'Qc2', 'Guard b2 with the queen; it also eyes h7 later.', 'qb6-early'),
+            opt('...Nbd7', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 c5 5.c3 Nbd7', 'Nbd2', 'Same setup. If Black offers ...Bd6 here, you can take on d6.', 'nbd7-trap'),
+          ] }),
+          opt('...Bd6 early', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 Bd6', 'Bg3', 'Keep the bishop. If Black castles, Bd3 next; if Black takes, hxg3.', 'early-bd6', { q: 'Did Black castle before taking on g3?', opts: [
+            opt('Yes: Black castles (5...O-O)', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 Bd6 5.Bg3 O-O', 'Bd3', 'Aim at the castled king, then c3, Nbd2 and Ne5.', 'early-bd6'),
+            opt('No: Black takes first (5...Bxg3)', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 Bd6 5.Bg3 Bxg3', 'hxg3', 'The h-file opens for your rook while Black\'s king is still in the middle.', 'bxg3'),
+          ] }),
+          opt('...Be7', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 Be7', 'Bd3', 'Develop toward the kingside; after ...O-O, c3, Nbd2 and Ne5.', 'be7-early'),
+          opt('...b6', '1.d4 d5 2.Bf4 Nf6 3.e3 e6 4.Nf3 b6', 'Ne5', 'Take e5 before the b7 bishop can control it.', 'b6-early'),
+        ] }),
+        opt('...c5', '1.d4 d5 2.Bf4 Nf6 3.e3 c5', 'c3', 'Hold d4 with a pawn. Then Nd2 and Ngf3.', 'c5-3', { q: 'Black\'s next move?', opts: [
+          opt('...Nc6', '1.d4 d5 2.Bf4 Nf6 3.e3 c5 4.c3 Nc6', 'Nd2', 'Knight to d2 first, so ...Qb6 can be met calmly.', 'c5-3'),
+          opt('...Qb6', '1.d4 d5 2.Bf4 Nf6 3.e3 c5 4.c3 Qb6', 'Qc2', 'Guard b2 with the queen.', 'c5-3-qb6'),
+          opt('...cxd4', '1.d4 d5 2.Bf4 Nf6 3.e3 c5 4.c3 cxd4', 'exd4', 'Recapture with the e-pawn: the e5 outpost is yours.', 'c5-3-cxd4'),
+        ] }),
+        opt('...Bf5, copying you', '1.d4 d5 2.Bf4 Nf6 3.e3 Bf5', 'c4', 'Black\'s bishop has left b7: c4, Nc3 and Qb3 hit it.', 'bf5-3'),
+        opt('...c6', '1.d4 d5 2.Bf4 Nf6 3.e3 c6', 'Nf3', 'Develop. Against ...Bf5 play c4 and Qb3; against ...Bg4, Nbd2 and h3.', 'c6-3'),
+        opt('...g6', '1.d4 d5 2.Bf4 Nf6 3.e3 g6', 'Nf3', 'Quiet setup: Be2, O-O, c3 and h3, so the bishop has h2.', 'g6-3'),
+        opt('...Bg4', '1.d4 d5 2.Bf4 Nf6 3.e3 Bg4', 'Nf3', 'Develop; Nbd2 and h3 ask the bishop where it is going.', 'bg4-3'),
+      ] }),
+      opt('...c5, hitting d4 at once', '1.d4 d5 2.Bf4 c5', 'e3', 'Back up d4 and keep calm: c3 comes next.', 'qb6', { q: 'Black\'s third move?', opts: [
+        opt('...Nc6', '1.d4 d5 2.Bf4 c5 3.e3 Nc6', 'c3', 'The pyramid. If ...Qb6 follows, Qc2 guards b2.', 'qb6'),
+        opt('...Qb6 straight away', '1.d4 d5 2.Bf4 c5 3.e3 Qb6', 'Nc3', 'Counter-attack: Nb5 is coming, and ...Qxb2 runs into Nxd5.', 'c5-2-qb6'),
+      ] }),
+      opt('...Bf5, copying you', '1.d4 d5 2.Bf4 Bf5', 'e3', 'Then c4 and Qb3: Black\'s b7 has lost its guard.', 'bf5'),
+      opt('...e6', '1.d4 d5 2.Bf4 e6', 'e3', 'Black\'s bishop is shut in. Against ...c5 play c3, Nd2, Ngf3; against ...Bd6, Bg3.', 'e6-2'),
+      opt('...c6', '1.d4 d5 2.Bf4 c6', 'e3', 'Then c4, Nc3 and Qb3 if Black plays ...Bf5.', 'c6-2'),
+      opt('...Nc6', '1.d4 d5 2.Bf4 Nc6', 'e3', 'Black blocks the c-pawn. c4 and Nc3 hit d5.', 'nc6-2'),
+      opt('...g6', '1.d4 d5 2.Bf4 g6', 'e3', 'Nf3, Be2, O-O, c3 and h3.', 'g6-2'),
+      opt('...Bg4', '1.d4 d5 2.Bf4 Bg4', 'f3', 'Kick the bishop at once; after ...Bf5, c4 hits d5.', 'bg4-2'),
+      opt('...e5, a gambit', '1.d4 d5 2.Bf4 e5', 'Bxe5', 'Take it: the pawn is free.', 'e5-2'),
+    ] }),
+    opt('1...Nf6', '1.d4 Nf6', 'Bf4', 'Bishop first again. Many lines come back to the 1...d5 setups.', 'nf6-d5', { q: 'Black\'s second move?', opts: [
+      opt('...d5', '1.d4 Nf6 2.Bf4 d5', 'e3', 'Back in the main lines after 1...d5.', 'nf6-d5'),
+      opt('...g6 (King\'s Indian)', '1.d4 Nf6 2.Bf4 g6', 'e3', 'Nf3, Be2, h3 and O-O. If ...e5 comes, take twice and grab the pawn.', 'kid'),
+      opt('...e6', '1.d4 Nf6 2.Bf4 e6', 'e3', 'Against ...c5: c3, Nd2, Ngf3. Against ...Be7: Nf3 and h3.', 'nf6-e6-c5'),
+      opt('...c5', '1.d4 Nf6 2.Bf4 c5', 'd5', 'Push past it: you gain space, then Nc3 and e4.', 'nf6-c5'),
+      opt('...d6', '1.d4 Nf6 2.Bf4 d6', 'Nf3', 'Then Nc3 and e4: take the whole centre.', 'nf6-d6'),
+    ] }),
+    opt('1...f5 (Dutch)', '1.d4 f5', 'Bf4', 'Same bishop, then decide by Black\'s setup.', 'dutch', { q: 'After 2...Nf6 3.e3, how does Black set up?', opts: [
+      opt('...e6 (Classical)', '1.d4 f5 2.Bf4 Nf6 3.e3 e6', 'Nf3', 'Quiet development: Be7 is met by h3 and Bd3.', 'dutch'),
+      opt('...g6 (Leningrad)', '1.d4 f5 2.Bf4 Nf6 3.e3 g6', 'h4', 'Attack before Black castles: h4-h5 opens the h-file.', 'leningrad'),
+      opt('...d6', '1.d4 f5 2.Bf4 Nf6 3.e3 d6', 'Nf3', 'Then h4 if Black goes ...g6.', 'dutch-d6'),
+    ] }),
+    opt('1...c5', '1.d4 c5', 'd5', 'Grab space; after ...e5, play e4 and Nf3.', 'benoni'),
+    opt('1...e5 (Englund)', '1.d4 e5', 'dxe5', 'Take it. Against ...Qe7 and ...Qb4+, block with Bd2 and develop fast.', 'englund'),
+  ] };
+  LONDON.rules = [
+    ['If Black castles kingside', 'Aim at h7: Bd3, Ne5, then Qf3 or Qh5. With the h-file open after ...Bxg3 hxg3, your rook joins in without moving.'],
+    ['If Black\'s king stays in the centre', 'Don\'t rush to castle yourself. Keep the h-file rook and consider castling queenside after Qc2.'],
+    ['If Black hits b2 with ...Qb6', 'Guard it with Qc2 or Qb3 (offering a trade), or Rb1. Grabbing on b2 usually costs Black time and the queen.'],
+    ['If Black offers ...Bd6', 'Step back with Bg3. Taking on d6 develops Black\'s queen for free.'],
+    ['If ...Nh5 hits your bishop', 'Have a square ready: h3 earlier gives h2, otherwise Be5 or Bg5.'],
+    ['If the centre opens', 'Your pieces are developed and Black\'s light bishop is often shut in: open lines favour you.'],
+  ];
+
   const CARO = {
     id: 'caro', name: 'Caro-Kann Defence', color: 'b', sig: ['c6', 'd5'],
     tag: 'A rock-solid answer to 1.e4: you get a healthy pawn structure and your light-squared bishop out.',

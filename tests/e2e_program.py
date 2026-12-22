@@ -204,6 +204,15 @@ async def run(url):
         ls = (await pg.inner_text("#lstats")).replace("\n", " ")
         check("1 line started" in ls, "course progress is saved (" + ls + ")")
         check(await pg.inner_text("#t-learn") == "Learn", "the tab is called Learn")
+        # London decision tree: follow Black's choices, the board and caption follow, a line opens from it
+        await pg.click('[data-course="london"]'); await pg.wait_for_timeout(200)
+        for sel in ['[data-dt="0:0"]', '[data-dt="1:0"]', '[data-dt="2:0"]']:
+            await pg.click(sel); await pg.wait_for_timeout(100)
+        cap = await pg.inner_text("#dtcap")
+        check(await pg.locator("#dtflow .dtlvl").count() == 4 and "4.Nf3" in cap and await pg.locator("#dtboard .arrows line").count() == 1, "decision tree: three choices followed (" + cap.split("\n")[-2 if "\n" in cap else 0][:60] + ")")
+        check(await pg.get_attribute('#dtcap [data-line]', 'data-line') == "main", "decision tree: offers its course line to drill")
+        await pg.click('[data-dtk="-1"]'); await pg.wait_for_timeout(100)
+        check(await pg.locator("#dtflow .dtlvl").count() == 1 and await pg.locator("#dtrules div").count() >= 4, "decision tree: start over, and the rules of thumb")
         # Black repertoire: the Caro-Kann course, its board seen from Black's side, and playing on after a line
         await pg.click('[data-course="caro"]'); await pg.wait_for_timeout(300)
         check("Caro-Kann" in await pg.inner_text("#lname") and await pg.locator("#llines .lline").count() == await pg.evaluate("ChessCoach.LEARN.C.lines.length") >= 60, "the Caro-Kann course opens with all its lines")

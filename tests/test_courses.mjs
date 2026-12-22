@@ -32,6 +32,27 @@ for (const course of Courses.LIST) {
   }
 }
 
+// decision trees: every option is legal, its move is the course's move in that position, and its line exists
+for (const course of Courses.LIST.filter(c => c.tree)) {
+  const C = Courses.build(course, Chess), bad = [];
+  let n = 0;
+  const walk = node => {
+    check(node.q && node.opts && node.opts.length, `${course.id} tree: "${node.q}" has options`);
+    for (const o of node.opts) {
+      n++;
+      const c = new Chess();
+      try { for (const s of Courses.sansOf(o.pgn)) c.move(s); } catch { bad.push(o.pgn + ' (illegal)'); continue; }
+      const nd = c.turn() === course.color && C.nodes.get(Courses.posKey(c.fen())), mv = nd && [...nd.next.values()][0];
+      if (!mv || mv.san !== o.play) bad.push(`${o.pgn}: tree says ${o.play}, course says ${mv ? mv.san : 'nothing'}`);
+      if (o.line && !course.lines.some(L => L.id === o.line)) bad.push(o.line + ' (no such line)');
+      if (!o.if || !o.why) bad.push(o.pgn + ' (text missing)');
+      if (o.next) walk(o.next);
+    }
+  };
+  walk(course.tree);
+  check(!bad.length && n >= 10, `${course.id} tree: ${n} choices, each matching the course ${bad.join('; ')}`);
+}
+
 // following games through the London
 const C = Courses.build(Courses.LIST.find(c => c.id === 'london'), Chess);
 const game = pgn => { const c = new Chess(); const fens = [c.fen()], moves = []; for (const s of Courses.sansOf(pgn)) { moves.push(c.move(s)); fens.push(c.fen()); } return { fens, moves }; };

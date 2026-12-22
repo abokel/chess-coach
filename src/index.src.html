@@ -511,6 +511,38 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .anpal button[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:-1px}
 .anpal svg{width:100%;height:100%}
 #tab-learn{max-width:1240px;margin:0 auto;padding:18px 16px 40px}
+.dtcard{margin-top:16px}
+.dt{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,320px);gap:22px;align-items:start}
+@media(max-width:820px){.dt{grid-template-columns:minmax(0,1fr)}.dtside{position:static!important;max-width:340px}}
+.dtside{position:sticky;top:12px;display:grid;gap:10px}
+.dtcap{font-size:14px;line-height:1.5}.dtcap .dtmv{font-family:Archivo,sans-serif;font-weight:800;color:var(--acc2)}
+.dtcap .path{color:var(--mute);font-size:13px;display:block;margin-bottom:4px}
+.dtpast{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dtpast .dto{max-width:320px}
+.dtalt{border:1px dashed var(--line);background:none;color:var(--mute);border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer}
+.dtalt:hover{color:var(--ink);border-color:var(--acc)}
+.dtflow{position:relative;padding-left:34px}
+.dtflow::before{content:"";position:absolute;left:13px;top:14px;bottom:18px;width:3px;border-radius:2px;background:linear-gradient(var(--acc),light-dark(#cfe2bd,#3b5a28))}
+.dtlvl{position:relative;margin-bottom:18px;animation:dtin .25s ease}
+@keyframes dtin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.dtq{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;margin:0 0 10px}
+.dtq .dtn{position:absolute;left:-34px;width:29px;height:29px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font:800 14px/1 Archivo,sans-serif;box-shadow:0 0 0 4px var(--panel)}
+.dtopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.dto{position:relative;text-align:left;display:grid;gap:4px;align-content:start;border:1px solid var(--line);border-left:4px solid light-dark(#c9b99a,#6d6250);background:var(--panel2);color:var(--ink);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;transition:transform .12s,box-shadow .12s,border-color .12s}
+.dto:hover{transform:translateY(-2px);box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.dto .dtif{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:700}
+.dto .dtc{font-size:15px}
+.dto .dtplay{display:inline-flex;align-items:center;gap:6px;justify-self:start;margin-top:2px;padding:3px 10px 3px 8px;border-radius:999px;background:light-dark(#e3f0d6,#2f4721);color:light-dark(#2f5d14,#b9e08f);font:800 15px/1.3 Archivo,sans-serif}
+.dto .dtwhy{font-size:13px;line-height:1.4;color:var(--mute)}
+.dto .dtnext{font-size:12px;color:var(--acc2);font-weight:700}
+.dto.sel{border-color:var(--acc);border-left-color:var(--acc);background:light-dark(#f1f8ea,#26361c);box-shadow:0 0 0 2px light-dark(rgba(93,154,47,.25),rgba(129,182,76,.25))}
+.dto.sel::after{content:"";position:absolute;left:50%;bottom:-11px;width:14px;height:14px;background:inherit;border-right:1px solid var(--acc);border-bottom:1px solid var(--acc);transform:translateX(-50%) rotate(45deg)}
+.dto.sel .dtwhy{color:var(--ink)}
+.dtcrumb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.dtcrumb button{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:999px;padding:3px 10px;font-size:13px;cursor:pointer}
+.dtrh{margin:6px 0 10px;font-size:16px}
+.dtrules{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.dtrules div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2);font-size:14px;line-height:1.45}
+.dtrules b{display:block;margin-bottom:3px;color:var(--acc2)}
 .lhero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,1fr);gap:20px;align-items:start}
 @media(max-width:860px){.lhero{grid-template-columns:minmax(0,1fr)}}
 .lhero h2{font:800 30px/1.15 Archivo,sans-serif;margin:8px 0 4px}
@@ -757,6 +789,11 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="row"><button class="btn go" id="lgo"></button><button class="btn" id="lrev"></button><button class="btn" id="lfree">Practice every line</button></div>
       </div>
       <div class="board" id="lprev" aria-hidden="true"></div>
+    </div>
+    <div class="card dtcard" id="dtcard" hidden>
+      <div class="phead"><h2>Decision tree</h2><span class="small">If Black does this, you play that. Pick Black's choice to follow the tree.</span></div>
+      <div class="dt"><div class="dtflow" id="dtflow"></div><div class="dtside"><div class="board" id="dtboard" aria-hidden="true"></div><div class="dtcap" id="dtcap"></div></div></div>
+      <h3 class="dtrh">Rules of thumb</h3><div class="dtrules" id="dtrules"></div>
     </div>
     <div class="grid2" style="margin-top:16px">
       <div class="card"><div class="phead"><h2>Lines</h2><span class="small" id="lsum"></span></div><div id="llines"></div></div>
@@ -1482,6 +1519,24 @@ $('updfile').addEventListener('change', e => {
   if (f) installUpdate({ url: '/api/update/upload', type: 'application/zip', body: f });
 });
 appReady.then(a => { if (a && !a.phone) checkUpdate(); }); // updates install on the computer only
+// Tell the program this tab is open, so its window can offer to reopen the page once the last tab is closed.
+appReady.then(a => {
+  if (!a || a.phone) return;
+  const id = Math.random().toString(36).slice(2, 12);
+  const say = state => {
+    if (state === 'open' && document.hidden) state = 'hidden';
+    const body = JSON.stringify({ id, state });
+    if (state !== 'closed' && state !== 'frozen') fetch('/api/alive', { method: 'POST', body, keepalive: true }).catch(() => {});
+    else navigator.sendBeacon('/api/alive', body);
+  };
+  say('open');
+  setInterval(() => say('open'), 5000);
+  addEventListener('pageshow', () => say('open'));
+  addEventListener('pagehide', () => say('closed'));
+  document.addEventListener('freeze', () => say('frozen'));
+  document.addEventListener('resume', () => say('open'));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) say('open'); }); // "hidden" goes with the next tick: a closing tab turns hidden first, and that must not stretch its time-out
+});
 // The program's engine answer ({bestmove, lines}) -> the page's position object.
 function fromApi(d, stm, multipv = 2) {
   const L = (d && d.lines) || {};
@@ -3595,8 +3650,76 @@ function renderLearn() {
   $('lideas').innerHTML = C.ideas.map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('');
   renderLearnGames();
   renderDrills();
+  renderDTree();
   learnBadge();
 }
+// ---------- decision tree (courses with a `tree`) ----------
+// DT.path = the option chosen at each level; DT.peek = an option hovered (previewed on the board, not chosen).
+const DT = { id: '', path: [], peek: null };
+function dtLevels() {
+  const out = []; let node = LEARN.C.tree;
+  for (let k = 0; node; k++) { out.push(node); const o = node.opts[DT.path[k]]; node = o ? o.next : null; if (!o) break; }
+  return out;
+}
+const dtNum = pgn => { const n = Courses.sansOf(pgn).length; return Math.floor(n / 2) + 1 + (n % 2 ? '...' : '.'); };
+function dtShow(o) {
+  const C = LEARN.C, b = new Chess();
+  if (!o) { // the start: the course's first move
+    const p = C.lines[0].plies[0];
+    $('dtboard').innerHTML = boardHtml({ fen: b.fen(), arrows: [{ uci: p.uci, color: GREEN }] }, C.color === 'b');
+    $('dtcap').innerHTML = `Every game starts with <span class="dtmv">1.${esc(p.san)}</span>. Then pick what Black plays.`;
+    return;
+  }
+  let last = null;
+  for (const s of Courses.sansOf(o.pgn)) last = b.move(s);
+  const m = new Chess(b.fen()).move(o.play), sans = Courses.sansOf(o.pgn);
+  $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: last ? [last.from, last.to] : [], arrows: [{ uci: m.from + m.to + (m.promotion || ''), color: GREEN }] }, C.color === 'b');
+  const path = movesText(sans.map(san => ({ san })));
+  const L = o.line && C.byId.get(o.line);
+  $('dtcap').innerHTML = `<span class="path">${esc(path)}</span>Play <span class="dtmv">${dtNum(o.pgn)}${esc(o.play)}</span>. ${esc(o.why)}`
+    + (L ? `<div class="row" style="margin-top:8px"><button class="btn" data-line="${esc(L.id)}">${lstat(L) === 'new' ? 'Learn' : 'Drill'} this line: ${esc(L.name)}</button></div>` : '');
+}
+function renderDTree() {
+  const C = LEARN.C;
+  $('dtcard').hidden = !C.tree;
+  if (!C.tree) return;
+  if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null });
+  const lv = dtLevels();
+  const crumbs = DT.path.length ? `<div class="dtcrumb"><button data-dtk="-1">↺ Start over</button>${DT.path.length > 1 ? `<button data-dtk="${DT.path.length - 2}">← Back one step</button>` : ''}</div>` : '';
+  const card = (o, k, i) => `<button class="dto${DT.path[k] === i ? ' sel' : ''}" data-dt="${k}:${i}"><span class="dtif">If Black plays</span><b class="dtc">${esc(o.if)}</b><span class="dtplay">➜ ${dtNum(o.pgn)}${esc(o.play)}</span><span class="dtwhy">${esc(o.why)}</span>${o.next ? `<span class="dtnext">${DT.path[k] === i ? '▾ next choice below' : '▸ more choices'}</span>` : ''}</button>`;
+  // earlier steps fold to the chosen card, with the other choices as small buttons; the last step shows every card
+  $('dtflow').innerHTML = crumbs + lv.map((node, k) => {
+    const past = DT.path[k] != null && k < lv.length - 1;
+    const body = past
+      ? `<div class="dtpast">${card(node.opts[DT.path[k]], k, DT.path[k])}${node.opts.map((o, i) => i === DT.path[k] ? '' : `<button class="dtalt" data-dt="${k}:${i}">${esc(o.if)}</button>`).join('')}</div>`
+      : `<div class="dtopts">${node.opts.map((o, i) => card(o, k, i)).join('')}</div>`;
+    return `<div class="dtlvl"><div class="dtq"><span class="dtn">${k + 1}</span>${esc(node.q)}</div>${body}</div>`;
+  }).join('');
+  const k = DT.path.length - 1, sel = k >= 0 ? lv[k].opts[DT.path[k]] : null;
+  dtShow(DT.peek || sel);
+  $('dtrules').innerHTML = (C.rules || []).map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('');
+  $('dtrules').previousElementSibling.hidden = !(C.rules || []).length;
+}
+$('dtflow').addEventListener('click', e => {
+  const b = e.target.closest('[data-dt],[data-dtk]'); if (!b) return;
+  if (b.dataset.dtk != null) DT.path = DT.path.slice(0, +b.dataset.dtk + 1);
+  else {
+    const [k, i] = b.dataset.dt.split(':').map(Number);
+    DT.path = DT.path.slice(0, k);
+    DT.path[k] = i;
+    const o = dtLevels()[k].opts[i]; sfxSan(o.play);
+  }
+  DT.peek = null; renderDTree();
+});
+$('dtflow').addEventListener('mousemove', e => {
+  const b = e.target.closest('[data-dt]'); if (!b) return;
+  const [k, i] = b.dataset.dt.split(':').map(Number), o = dtLevels()[k] && dtLevels()[k].opts[i];
+  if (o && DT.peek !== o) { DT.peek = o; dtShow(o); }
+});
+$('dtflow').addEventListener('mouseleave', () => {
+  if (!DT.peek) return; DT.peek = null;
+  const lv = dtLevels(), k = DT.path.length - 1; dtShow(k >= 0 ? lv[k].opts[DT.path[k]] : null);
+});
 // Endgame drills: progress per drill in meta/endgames ({tries, wins, clean}).
 function renderDrills() {
   const E = Courses.ENDGAMES, st = LEARN.eg || {};
