@@ -85,7 +85,10 @@ main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;grid-tem
 .evbar .t{top:4px;color:#f4f4f0}.evbar .b{bottom:4px;color:#403d39}
 .board{position:relative;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;border-radius:4px;overflow:hidden;user-select:none}
 .sq{position:relative;background:var(--lt)}.sq.d{background:var(--dk)}
-.sq.hl::after{content:"";position:absolute;inset:0;background:rgba(255,226,64,.45)}
+.sq.hl::after{content:"";position:absolute;inset:0;background:var(--hlc,rgba(255,255,51,.5))}
+.btex .board::after{content:"";position:absolute;inset:0;background:var(--tex) 0 0/100% 100%;mix-blend-mode:multiply;opacity:var(--texo);pointer-events:none;z-index:0}
+.nocoords .sq .cf,.nocoords .sq .cr{display:none}.nohl .sq.hl::after{display:none}
+.pshadow .sq>svg{filter:drop-shadow(0 .08em .06em rgba(0,0,0,.4))}
 .sq svg{position:absolute;inset:0;width:100%;height:100%;z-index:1}
 .sq .cf,.sq .cr{position:absolute;font-size:clamp(9px,1.6vw,13px);font-weight:600;z-index:1;line-height:1}
 .sq .cf{right:3px;bottom:2px}.sq .cr{left:3px;top:3px}
@@ -463,6 +466,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .sq.sel::before{content:"";position:absolute;inset:0;background:rgba(93,154,47,.45);z-index:0}
 .sq .md{position:absolute;inset:36%;border-radius:50%;background:rgba(30,30,30,.28);z-index:2}
 .sq .md.cap{inset:4%;background:none;border:5px solid rgba(30,30,30,.28)}
+.nodots .sq .md{opacity:0}
 .tboard{touch-action:none}.tboard .sq svg{cursor:grab}
 .sq.dragfrom svg{opacity:.35}
 .sq.dragover::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 4px rgba(255,255,255,.75);z-index:3}
@@ -588,6 +592,8 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lookopts{display:flex;flex-wrap:wrap;gap:8px}
 .lookopts button{display:grid;justify-items:center;gap:4px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer;min-width:74px}
 .lookopts button[aria-pressed=true]{border-color:var(--acc)}
+.lookopts .sw.tex{position:relative}.lookopts .sw.tex::after{content:"";position:absolute;inset:0;background:var(--sw) 0 0/100% 100%;mix-blend-mode:multiply;opacity:.6}
+.lookflags{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px 14px}
 .lookopts .sw{display:grid;grid-template:1fr 1fr/1fr 1fr;width:40px;height:40px;border-radius:4px;overflow:hidden}
 .lookopts .pv{display:flex}.lookopts .pv svg{width:30px;height:30px}
 .lvol{display:inline-flex;align-items:center;gap:6px}
@@ -886,10 +892,19 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
     <div class="lookgrid"><div class="board lookboard" id="lookboard"></div><div>
       <h3>Board</h3><div class="lookopts" id="lookboards"></div>
       <h3>Pieces</h3><div class="lookopts" id="lookpieces"></div>
+      <h3>Board options</h3>
+      <div class="lookflags">
+        <label class="small"><input type="checkbox" data-lf="coords"> Coordinates</label>
+        <label class="small"><input type="checkbox" data-lf="hlMove"> Highlight the last move</label>
+        <label class="small"><input type="checkbox" data-lf="dots"> Show legal moves</label>
+        <label class="small"><input type="checkbox" data-lf="shadow"> Piece shadows</label>
+        <label class="small">Piece animation <select id="lookanim"><option value="off">None</option><option value="fast">Fast</option><option value="normal">Normal</option><option value="slow">Slow</option></select></label>
+      </div>
       <h3>Sounds</h3>
       <div class="row"><label class="small"><input type="checkbox" id="looksnd"> Play sounds</label><label class="small lvol">Volume <input type="range" id="lookvol" min="0" max="1" step="0.05"></label></div>
+      <div class="lookopts" id="looksnds"></div>
       <div class="row" id="looktest"></div>
-      <p class="small">The sounds are made by the page itself; the piece sets are free-licensed (see vendor/piecesets).</p>
+      <p class="small">The sounds are made by the page itself (chess.com's own sound files and pieces are theirs); the piece sets are free-licensed (see vendor/piecesets).</p>
     </div></div>
   </div>
 </section>
@@ -942,14 +957,32 @@ const dot = cls => `<span class="dot" style="background:${CL[cls].c}" title="${C
 // Board colours (light, dark squares) and piece sets. The default pieces are the sprite's (Cburnett); another
 // set replaces the content of each sprite symbol (#wk ...), so every board on the page follows without redrawing.
 const PIECESETS = /*PIECESETS*/;
-const THEMES = [['green', 'Green', '#ebecd0', '#779556'], ['brown', 'Brown', '#f0d9b5', '#b58863'], ['blue', 'Blue', '#dee3e6', '#8ca2ad'],
-  ['ocean', 'Ocean', '#d4e4ee', '#5b86a8'], ['purple', 'Purple', '#e9e1f1', '#8c6eb0'], ['slate', 'Slate', '#e3e5e8', '#7f8896'],
-  ['walnut', 'Walnut', '#eccfa4', '#9a6a43'], ['coral', 'Coral', '#f4e6d4', '#c9785f'], ['night', 'Night', '#a9b3c0', '#46536a']];
-const LOOK = { board: 'green', pieces: 'cburnett', sound: true, vol: 0.7 };
+// [id, name, light, dark, texture (TEX), last-move highlight]
+const THEMES = [['green', 'Green', '#ebecd0', '#739552'], ['brown', 'Brown', '#edd6b0', '#b88762'], ['blue', 'Blue', '#eae9d2', '#4b7399'],
+  ['icy', 'Icy', '#dfe9ee', '#7b9bb1'], ['purple', 'Purple', '#efeef0', '#8476ba'], ['orange', 'Orange', '#fbe4b4', '#cf8a2a'],
+  ['red', 'Red', '#f5dbc3', '#bb5746'], ['pink', 'Pink', '#f5f0e8', '#e69ab2'], ['sky', 'Sky', '#f0f1f0', '#a3c3d9'],
+  ['grey', 'Grey', '#dcdcdc', '#a7a7a7'], ['tourn', 'Tournament', '#eceed4', '#5b8a5d'], ['eightbit', '8-bit', '#f3f3f4', '#6a9b41'],
+  ['wood', 'Light wood', '#e9c995', '#b07d4f', 'wood'], ['dwood', 'Dark wood', '#c9a275', '#6e4527', 'wood'], ['marble', 'Marble', '#ecebe7', '#9d9a92', 'marble'],
+  ['ocean', 'Ocean', '#d4e4ee', '#5b86a8'], ['slate', 'Slate', '#e3e5e8', '#7f8896'], ['walnut', 'Walnut', '#eccfa4', '#9a6a43'],
+  ['coral', 'Coral', '#f4e6d4', '#c9785f'], ['night', 'Night', '#a9b3c0', '#46536a', '', 'rgba(130,190,255,.4)']];
+// Textures drawn by the browser (SVG noise), laid over the squares and under the pieces.
+const svgUrl = x => `url("data:image/svg+xml,${encodeURIComponent(x)}")`;
+const TEX = {
+  wood: [svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><filter id="f"><feTurbulence type="fractalNoise" baseFrequency=".9 .012" numOctaves="3" seed="7"/><feColorMatrix values="0 0 0 0 .3 0 0 0 0 .17 0 0 0 0 .06 0 0 0 1.1 -.25"/></filter><rect width="100%" height="100%" filter="url(#f)"/></svg>`), .55],
+  marble: [svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><filter id="f"><feTurbulence type="turbulence" baseFrequency=".008 .016" numOctaves="5" seed="3"/><feColorMatrix values="0 0 0 0 .25 0 0 0 0 .25 0 0 0 0 .27 0 0 0 -2.2 1.25"/></filter><rect width="100%" height="100%" filter="url(#f)"/></svg>`), .3],
+};
+const LOOK = { board: 'green', pieces: 'cburnett', sound: true, vol: 0.7, sndTheme: 'wood', coords: true, hlMove: true, dots: true, shadow: false, anim: 'normal' };
+const LOOK_FLAGS = ['coords', 'hlMove', 'dots', 'shadow'];
 const SPRITE0 = {};
 function applyLook() {
-  const t = THEMES.find(x => x[0] === LOOK.board) || THEMES[0], root = document.documentElement.style;
+  const t = THEMES.find(x => x[0] === LOOK.board) || THEMES[0], de = document.documentElement, root = de.style;
   root.setProperty('--lt', t[2]); root.setProperty('--dk', t[3]);
+  root.setProperty('--hlc', t[5] || 'rgba(255,255,51,.5)');
+  const tex = TEX[t[4]];
+  de.classList.toggle('btex', !!tex);
+  if (tex) { root.setProperty('--tex', tex[0]); root.setProperty('--texo', tex[1]); }
+  de.classList.toggle('nocoords', !LOOK.coords); de.classList.toggle('nohl', !LOOK.hlMove);
+  de.classList.toggle('nodots', !LOOK.dots); de.classList.toggle('pshadow', LOOK.shadow);
   const set = PIECESETS[LOOK.pieces];
   for (const c of 'wb') for (const k of 'kqrbnp') {
     const g = document.getElementById(c + k); if (!g) continue;
@@ -957,18 +990,22 @@ function applyLook() {
     g.innerHTML = set ? `<svg viewBox="${set.p[c + k][0]}" width="40" height="40">${set.p[c + k][1]}</svg>` : SPRITE0[c + k];
   }
 }
-// Sounds, made with Web Audio (no sound files): a wooden knock for a move, a sharper double knock for a capture,
-// two knocks for castling, a knock and a tone for check, a rising run for promotion, chimes for start and end.
+// Sounds, made with Web Audio (no sound files). Three styles: "wood" (the default: a crisp piece-on-board knock made
+// of a click and a few decaying resonances, like a wooden piece on a wooden board), "soft" (felt-bottomed pieces)
+// and "classic" (the first, simpler version). Moves by the opponent sound a little lower than your own.
 let AC = null, NOISE = null;
 function audio() {
   if (!AC) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; AC = new A(); }
   if (AC.state === 'suspended') AC.resume();
   return AC;
 }
-function knock(ac, out, t, { f = 900, q = 1.2, body = 150, dur = .07, g = 1 } = {}) {
+function noiseBuf(ac) {
   if (!NOISE) { NOISE = ac.createBuffer(1, Math.round(ac.sampleRate * .25), ac.sampleRate); const d = NOISE.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); }
+  return NOISE;
+}
+function knock(ac, out, t, { f = 900, q = 1.2, body = 150, dur = .07, g = 1 } = {}) {
   const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain();
-  n.buffer = NOISE; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+  n.buffer = noiseBuf(ac); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
   ng.gain.setValueAtTime(.9 * g, t); ng.gain.exponentialRampToValueAtTime(.001, t + dur);
   n.connect(bp).connect(ng).connect(out); n.start(t); n.stop(t + dur + .02);
   const o = ac.createOscillator(), og = ac.createGain();
@@ -976,40 +1013,153 @@ function knock(ac, out, t, { f = 900, q = 1.2, body = 150, dur = .07, g = 1 } = 
   og.gain.setValueAtTime(.6 * g, t); og.gain.exponentialRampToValueAtTime(.001, t + dur * 1.4);
   o.connect(og).connect(out); o.start(t); o.stop(t + dur * 1.5);
 }
+// One contact of a piece with the board: a short bright click plus resonances [frequency, decay time, level].
+function hit(ac, out, t, modes, { click = 1, g = 1, pitch = 1, hp = 2200 } = {}) {
+  if (click) {
+    const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+    n.buffer = noiseBuf(ac); f.type = 'highpass'; f.frequency.value = hp * pitch;
+    ng.gain.setValueAtTime(.55 * click * g, t); ng.gain.exponentialRampToValueAtTime(.001, t + .006);
+    n.connect(f).connect(ng).connect(out); n.start(t); n.stop(t + .02);
+  }
+  for (const [fr, d, a] of modes) {
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.frequency.value = fr * pitch;
+    og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(a * g, t + .0015); og.gain.setTargetAtTime(0, t + .0015, d);
+    o.connect(og).connect(out); o.start(t); o.stop(t + .0015 + d * 7);
+  }
+}
 function tone(ac, out, t, f, dur, g = .2, type = 'sine') {
   const o = ac.createOscillator(), og = ac.createGain();
   o.type = type; o.frequency.value = f;
   og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(g, t + .01); og.gain.exponentialRampToValueAtTime(.001, t + dur);
   o.connect(og).connect(out); o.start(t); o.stop(t + dur + .02);
 }
-const SOUNDS = {
-  move: (ac, o, t) => knock(ac, o, t),
-  capture: (ac, o, t) => { knock(ac, o, t, { f: 1800, q: .8, body: 120, dur: .09, g: 1.2 }); knock(ac, o, t + .035, { f: 700, body: 90, dur: .08, g: .8 }); },
-  castle: (ac, o, t) => { knock(ac, o, t); knock(ac, o, t + .11, { f: 1050 }); },
-  check: (ac, o, t) => { knock(ac, o, t); tone(ac, o, t + .02, 880, .2, .16, 'triangle'); },
-  promote: (ac, o, t) => { knock(ac, o, t); [660, 880, 1175].forEach((f, k) => tone(ac, o, t + .05 + k * .07, f, .22, .13, 'triangle')); },
-  start: (ac, o, t) => { tone(ac, o, t, 523, .3, .16); tone(ac, o, t + .12, 784, .45, .16); },
-  end: (ac, o, t) => [784, 659, 523].forEach((f, k) => tone(ac, o, t + k * .13, f, .5, .15)),
-  correct: (ac, o, t) => { tone(ac, o, t, 880, .2, .14, 'triangle'); tone(ac, o, t + .09, 1319, .35, .14, 'triangle'); },
-  wrong: (ac, o, t) => { tone(ac, o, t, 220, .14, .12, 'triangle'); tone(ac, o, t + .12, 165, .22, .12, 'triangle'); },
+// a mallet note (marimba-like: the fundamental and a fast-fading 4th partial), for start, end and feedback
+function mallet(ac, out, t, f, g = .22, d = .16) { hit(ac, out, t, [[f, d, g], [f * 3.93, d / 4, g * .35], [f * 9.2, d / 10, g * .12]], { click: 0 }); }
+// a short, dry rising sweep of noise, for promotion
+function sweep(ac, out, t, g = .25) {
+  const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = noiseBuf(ac); f.type = 'bandpass'; f.Q.value = 6;
+  f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(5000, t + .18);
+  ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(g, t + .05); ng.gain.exponentialRampToValueAtTime(.001, t + .22);
+  n.connect(f).connect(ng).connect(out); n.start(t); n.stop(t + .25);
+}
+const WOOD = { move: [[640, .016, .55], [1210, .011, .34], [2030, .007, .2], [3270, .004, .11], [190, .026, .32]],
+  cap: [[500, .02, .7], [1380, .013, .42], [2620, .008, .26], [4100, .004, .14], [160, .034, .42]] };
+const FELT = { move: [[330, .022, .55], [720, .012, .25], [150, .03, .4]], cap: [[280, .026, .7], [640, .015, .32], [120, .036, .5]] };
+const SOUNDSETS = {
+  wood: {
+    move: (ac, o, t, p) => hit(ac, o, t, WOOD.move, { pitch: p }),
+    capture: (ac, o, t, p) => { hit(ac, o, t, WOOD.cap, { click: 1.5, g: 1.25, pitch: p, hp: 1800 }); hit(ac, o, t + .024, WOOD.move, { click: .5, g: .45, pitch: p * .93 }); },
+    castle: (ac, o, t, p) => { hit(ac, o, t, WOOD.move, { pitch: p }); hit(ac, o, t + .1, WOOD.move, { pitch: p * .94, g: .9 }); },
+    check: (ac, o, t, p) => { hit(ac, o, t, WOOD.move, { pitch: p * 1.18, click: 1.3 }); hit(ac, o, t + .012, [[1568, .09, .07], [2489, .06, .05], [3951, .03, .03]], { click: 0 }); },
+    promote: (ac, o, t, p) => { hit(ac, o, t, WOOD.move, { pitch: p }); sweep(ac, o, t + .03); mallet(ac, o, t + .16, 1568, .12, .12); },
+    start: (ac, o, t) => { mallet(ac, o, t, 784); mallet(ac, o, t + .13, 1047); },
+    end: (ac, o, t) => { mallet(ac, o, t, 1047); mallet(ac, o, t + .14, 784); mallet(ac, o, t + .28, 659, .2, .25); },
+    correct: (ac, o, t) => { mallet(ac, o, t, 1047, .2); mallet(ac, o, t + .09, 1568, .2); },
+    wrong: (ac, o, t) => { mallet(ac, o, t, 311, .26, .12); mallet(ac, o, t + .11, 233, .26, .16); },
+  },
+  soft: {
+    move: (ac, o, t, p) => hit(ac, o, t, FELT.move, { click: .25, pitch: p, hp: 1200 }),
+    capture: (ac, o, t, p) => { hit(ac, o, t, FELT.cap, { click: .45, g: 1.2, pitch: p, hp: 1000 }); hit(ac, o, t + .03, FELT.move, { click: 0, g: .4, pitch: p * .9 }); },
+    castle: (ac, o, t, p) => { hit(ac, o, t, FELT.move, { click: .25, pitch: p }); hit(ac, o, t + .11, FELT.move, { click: .25, pitch: p * .94 }); },
+    check: (ac, o, t, p) => { hit(ac, o, t, FELT.move, { click: .3, pitch: p }); mallet(ac, o, t + .02, 880, .12, .2); },
+    promote: (ac, o, t, p) => { hit(ac, o, t, FELT.move, { click: .25, pitch: p }); mallet(ac, o, t + .06, 784, .12); mallet(ac, o, t + .14, 1175, .12); },
+    start: (ac, o, t) => { mallet(ac, o, t, 523, .2, .25); mallet(ac, o, t + .15, 784, .2, .3); },
+    end: (ac, o, t) => { mallet(ac, o, t, 784, .2, .25); mallet(ac, o, t + .15, 523, .2, .35); },
+    correct: (ac, o, t) => { mallet(ac, o, t, 784, .18); mallet(ac, o, t + .1, 1175, .18); },
+    wrong: (ac, o, t) => mallet(ac, o, t, 247, .24, .2),
+  },
+  classic: {
+    move: (ac, o, t) => knock(ac, o, t),
+    capture: (ac, o, t) => { knock(ac, o, t, { f: 1800, q: .8, body: 120, dur: .09, g: 1.2 }); knock(ac, o, t + .035, { f: 700, body: 90, dur: .08, g: .8 }); },
+    castle: (ac, o, t) => { knock(ac, o, t); knock(ac, o, t + .11, { f: 1050 }); },
+    check: (ac, o, t) => { knock(ac, o, t); tone(ac, o, t + .02, 880, .2, .16, 'triangle'); },
+    promote: (ac, o, t) => { knock(ac, o, t); [660, 880, 1175].forEach((f, k) => tone(ac, o, t + .05 + k * .07, f, .22, .13, 'triangle')); },
+    start: (ac, o, t) => { tone(ac, o, t, 523, .3, .16); tone(ac, o, t + .12, 784, .45, .16); },
+    end: (ac, o, t) => [784, 659, 523].forEach((f, k) => tone(ac, o, t + k * .13, f, .5, .15)),
+    correct: (ac, o, t) => { tone(ac, o, t, 880, .2, .14, 'triangle'); tone(ac, o, t + .09, 1319, .35, .14, 'triangle'); },
+    wrong: (ac, o, t) => { tone(ac, o, t, 220, .14, .12, 'triangle'); tone(ac, o, t + .12, 165, .22, .12, 'triangle'); },
+  },
 };
+const SND_STYLES = [['wood', 'Wood'], ['soft', 'Soft'], ['classic', 'Classic']];
+const SND_GAIN = { wood: .58, soft: .68, classic: 1 }; // evens out the styles (measured peaks: a capture stays under full scale)
+const SOUNDS = SOUNDSETS.wood; // the names; the style chosen plays them
 const SOUND_NAME = { move: 'Move', capture: 'Capture', castle: 'Castle', check: 'Check', promote: 'Promotion', start: 'Game start', end: 'Game end', correct: 'Correct', wrong: 'Wrong' };
-function sfx(name) {
-  if (!LOOK.sound || !LOOK.vol || !SOUNDS[name]) return;
-  try { const ac = audio(); if (!ac) return; const g = ac.createGain(); g.gain.value = LOOK.vol; g.connect(ac.destination); SOUNDS[name](ac, g, ac.currentTime + .01); } catch {}
+function sfx(name, opp) {
+  const set = SOUNDSETS[LOOK.sndTheme] || SOUNDSETS.wood;
+  if (!LOOK.sound || !LOOK.vol || !set[name]) return;
+  try {
+    const ac = audio(); if (!ac) return;
+    const g = ac.createGain(); g.gain.value = LOOK.vol * (SND_GAIN[LOOK.sndTheme] || .58);
+    const c = ac.createDynamicsCompressor(); c.threshold.value = -6; c.ratio.value = 4; // keeps stacked sounds from clipping
+    g.connect(c).connect(ac.destination);
+    set[name](ac, g, ac.currentTime + .01, opp ? .9 : 1);
+  } catch {}
 }
 const sanSound = san => !san ? 'move' : /[+#]/.test(san) ? 'check' : /=/.test(san) ? 'promote' : /^O-O/.test(san) ? 'castle' : /x/.test(san) ? 'capture' : 'move';
-const sfxSan = san => sfx(sanSound(san));
+const sfxSan = (san, opp) => sfx(sanSound(san), opp);
 function renderLook() {
-  $('lookboard').innerHTML = boardHtml({ fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', hl: ['d2', 'd3'] }, false);
-  $('lookboards').innerHTML = THEMES.map(([k, n, lt, dk]) => `<button data-lb="${k}" aria-pressed="${LOOK.board === k}"><span class="sw"><i style="background:${lt}"></i><i style="background:${dk}"></i><i style="background:${dk}"></i><i style="background:${lt}"></i></span>${n}</button>`).join('');
+  $('lookboard').innerHTML = boardHtml({ fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', hl: ['d2', 'd3'], dots: ['e2', 'd2', 'f1'] }, false);
+  $('lookboards').innerHTML = THEMES.map(([k, n, lt, dk, tx]) => `<button data-lb="${k}" aria-pressed="${LOOK.board === k}"><span class="sw${tx ? ' tex' : ''}"${tx ? ` style="--sw:${esc(TEX[tx][0])}"` : ''}><i style="background:${lt}"></i><i style="background:${dk}"></i><i style="background:${dk}"></i><i style="background:${lt}"></i></span>${n}</button>`).join('');
   const pv = set => ['wn', 'bk'].map(k => set ? `<svg viewBox="${set.p[k][0]}">${set.p[k][1]}</svg>` : `<svg viewBox="0 0 40 40">${SPRITE0[k] || ''}</svg>`).join('');
   $('lookpieces').innerHTML = [['cburnett', 'Classic', null], ...Object.entries(PIECESETS).map(([k, v]) => [k, v.name, v])]
     .map(([k, n, set]) => `<button data-lp="${k}" aria-pressed="${LOOK.pieces === k}"><span class="pv">${pv(set)}</span>${n}</button>`).join('');
   $('looksnd').checked = LOOK.sound; $('lookvol').value = LOOK.vol; $('lookvol').disabled = !LOOK.sound;
+  document.querySelectorAll('[data-lf]').forEach(el => { el.checked = !!LOOK[el.dataset.lf]; });
+  $('lookanim').value = LOOK.anim;
+  $('looksnds').innerHTML = SND_STYLES.map(([k, n]) => `<button data-lsnd="${k}" aria-pressed="${LOOK.sndTheme === k}" ${LOOK.sound ? '' : 'disabled'}>${n}</button>`).join('');
   $('looktest').innerHTML = Object.keys(SOUNDS).map(k => `<button class="btn" data-ls="${k}" ${LOOK.sound ? '' : 'disabled'}>▶ ${SOUND_NAME[k]}</button>`).join('');
 }
 const lookSave = () => Store.put('meta', 'look', { ...LOOK }).catch(() => {});
+// Piece animation: every board is redrawn as HTML, so a watcher compares each board's pieces before and after a
+// redraw. When a few pieces moved (a move, a capture, castling, en passant, a promotion, or a step back), each
+// moved piece slides from its old square. Bigger changes (a new position, a flipped board) just appear, and so
+// does a piece you dropped by dragging.
+const ANIM_MS = { off: 0, fast: 90, normal: 170, slow: 300 };
+let DROP_UNTIL = 0;
+function piecesOf(b) {
+  const m = new Map(), at = new Map(); let i = 0;
+  for (const q of b.children) {
+    if (!q.dataset || !q.dataset.sq) continue;
+    at.set(q.dataset.sq, [i % 8, Math.floor(i / 8)]); i++;
+    const u = q.querySelector(':scope > svg > use'); if (u) m.set(q.dataset.sq, u.getAttribute('href'));
+  }
+  return { m, at, first: b.firstElementChild && b.firstElementChild.dataset.sq };
+}
+function animateBoard(b) {
+  const now = piecesOf(b), was = b._pcs; b._pcs = now;
+  const ms = ANIM_MS[LOOK.anim] || 0;
+  if (!was || !ms || was.first !== now.first || performance.now() < DROP_UNTIL || document.hidden) return;
+  const gone = [...was.m.keys()].filter(k => now.m.get(k) !== was.m.get(k));
+  const came = [...now.m.keys()].filter(k => was.m.get(k) !== now.m.get(k));
+  if (!came.length || came.length > 2 || gone.length > 3) return;
+  const used = new Set();
+  for (const to of came) {
+    const p = now.m.get(to), pawn = p[0] === '#' ? '#' + p[1] + 'p' : '';
+    const [tc, tr] = now.at.get(to);
+    let from = null, best = 99;
+    for (const s of gone) {
+      if (s === to || used.has(s)) continue;
+      const q = was.m.get(s); if (q !== p && !(q === pawn && (to[1] === '8' || to[1] === '1'))) continue;
+      const [c, r] = now.at.get(s), d = Math.abs(c - tc) + Math.abs(r - tr);
+      if (d < best) { best = d; from = s; }
+    }
+    if (!from) continue;
+    used.add(from);
+    const svg = b.querySelector(`[data-sq="${to}"] > svg`); if (!svg) continue;
+    const [fc, fr] = now.at.get(from);
+    svg.style.transition = 'none'; svg.style.zIndex = 5;
+    svg.style.transform = `translate(${(fc - tc) * 100}%, ${(fr - tr) * 100}%)`;
+    svg.getBoundingClientRect();
+    svg.style.transition = `transform ${ms}ms cubic-bezier(.3,.6,.4,1)`; svg.style.transform = '';
+    setTimeout(() => { svg.style.transition = ''; svg.style.zIndex = ''; }, ms + 30);
+  }
+}
+new MutationObserver(recs => {
+  const seen = new Set();
+  for (const r of recs) { const b = r.target; if (b.classList && b.classList.contains('board') && !seen.has(b)) { seen.add(b); animateBoard(b); } }
+}).observe(document.body, { childList: true, subtree: true });
 
 const S = { game: null, pos: [], res: [], ply: 0, flip: false, best: true, run: 0, busy: false, meta: null };
 let PICK = null; // game chosen from "Your games"
@@ -3281,7 +3431,7 @@ const LEVELS = [
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
 const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
-window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o);
+window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o); window.ChessCoach.SOUNDSETS = SOUNDSETS;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
 // o: {fen, me, title, ctx, goal: {type: 'mate'|'promote'|'draw', moves, onDone(ok)}, level}
@@ -3506,7 +3656,7 @@ async function plEngine(myMove) {
   if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
   if (gen !== PL.gen) return;
   const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
-  PL.thinking = false; sfxSan(m.san);
+  PL.thinking = false; sfxSan(m.san, true);
   if (plCheck(m)) return;
   renderPlay();
 }
@@ -3858,7 +4008,7 @@ function drillStep() {
   const p = L.plies[S.ply];
   if (!p.mine) {
     S.phase = 'auto';
-    S.timer = setTimeout(() => { if (LEARN.S !== S) return; S.ply++; S.phase = 'drill'; sfxSan(p.san); if (p.note) S.said += `<br><span class="sub">${esc(numSan(S.ply - 1, p.san))}: ${esc(p.note)}</span>`; $('lfb').innerHTML = S.said; drillStep(); renderLine(); }, S.ply ? 600 : 300);
+    S.timer = setTimeout(() => { if (LEARN.S !== S) return; S.ply++; S.phase = 'drill'; sfxSan(p.san, true); if (p.note) S.said += `<br><span class="sub">${esc(numSan(S.ply - 1, p.san))}: ${esc(p.note)}</span>`; $('lfb').innerHTML = S.said; drillStep(); renderLine(); }, S.ply ? 600 : 300);
     return;
   }
   S.phase = 'drill'; S.wrong = 0;
@@ -4325,16 +4475,31 @@ $('lanclose').addEventListener('click', () => { $('lanov').hidden = true; });
 $('lookbtn').addEventListener('click', () => { renderLook(); $('lookov').hidden = false; document.body.style.overflow = 'hidden'; });
 $('lookclose').addEventListener('click', () => { $('lookov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; });
 $('lookov').addEventListener('click', e => {
-  const b = e.target.closest('[data-lb],[data-lp],[data-ls]'); if (!b) return;
+  const b = e.target.closest('[data-lb],[data-lp],[data-ls],[data-lsnd]'); if (!b) return;
   if (b.dataset.ls) return sfx(b.dataset.ls);
+  if (b.dataset.lsnd) { LOOK.sndTheme = b.dataset.lsnd; renderLook(); lookSave(); sfx('move'); setTimeout(() => sfx('capture'), 380); return; }
   if (b.dataset.lb) LOOK.board = b.dataset.lb; else LOOK.pieces = b.dataset.lp;
   applyLook(); renderLook(); lookSave();
 });
+$('lookov').addEventListener('change', e => {
+  if (e.target.dataset.lf) { LOOK[e.target.dataset.lf] = e.target.checked; applyLook(); renderLook(); lookSave(); }
+  if (e.target.id === 'lookanim') { LOOK.anim = e.target.value; lookSave(); lookDemo(); }
+});
+// a short demo move on the preview board, to see the animation speed
+function lookDemo() {
+  const b = $('lookboard'), V = { fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', hl: ['d2', 'd3'] };
+  b.innerHTML = boardHtml({ fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b kq - 2 5', hl: ['e1', 'g1'] }, false);
+  sfx('castle'); setTimeout(() => { b.innerHTML = boardHtml(V, false); }, 900);
+}
 $('looksnd').addEventListener('change', e => { LOOK.sound = e.target.checked; renderLook(); lookSave(); if (LOOK.sound) sfx('move'); });
 $('lookvol').addEventListener('change', e => { LOOK.vol = +e.target.value; lookSave(); sfx('move'); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lookov').hidden) $('lookclose').click(); });
 Store.get('meta', 'look').then(v => {
-  if (v) { if (THEMES.some(t => t[0] === v.board)) LOOK.board = v.board; if (v.pieces === 'cburnett' || PIECESETS[v.pieces]) LOOK.pieces = v.pieces; if (typeof v.sound === 'boolean') LOOK.sound = v.sound; if (v.vol >= 0 && v.vol <= 1) LOOK.vol = +v.vol; }
+  if (v) {
+    if (THEMES.some(t => t[0] === v.board)) LOOK.board = v.board; if (v.pieces === 'cburnett' || PIECESETS[v.pieces]) LOOK.pieces = v.pieces; if (typeof v.sound === 'boolean') LOOK.sound = v.sound; if (v.vol >= 0 && v.vol <= 1) LOOK.vol = +v.vol;
+    if (SOUNDSETS[v.sndTheme]) LOOK.sndTheme = v.sndTheme; if (ANIM_MS[v.anim] != null) LOOK.anim = v.anim;
+    for (const k of LOOK_FLAGS) if (typeof v[k] === 'boolean') LOOK[k] = v[k];
+  }
   applyLook();
 }).catch(() => applyLook());
 $('lanov').addEventListener('click', async e => {
@@ -4410,6 +4575,7 @@ function enableDrag(board) {
     const s0 = st; st = null;
     if (!s0.drag) return; // a plain click: the click handler does the rest
     clean(s0);
+    DROP_UNTIL = performance.now() + 120; // the dropped piece is already there: no slide
     if (s0.early) {
       // picked up before your turn: dropped too soon, it just goes back
       if (!board.early.ready() || !board.early.grab(s0.sq)) return;

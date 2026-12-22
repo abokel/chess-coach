@@ -35,7 +35,7 @@ def sprite():
     return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' + body + "</defs></svg>"
 
 
-PIECESETS = (("merida", "Merida"), ("chessnut", "Chessnut"), ("celtic", "Celtic"), ("spatial", "Spatial"), ("mpchess", "MPChess"))
+PIECESETS = (("merida", "Merida"), ("chessnut", "Chessnut"), ("celtic", "Celtic"), ("spatial", "Spatial"), ("mpchess", "MPChess"), ("fantasy", "Fantasy"), ("papercut", "Papercut"), ("rhosgfx", "RhosGFX"))
 
 
 def piecesets():
