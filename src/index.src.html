@@ -810,7 +810,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
       <div class="board" id="lprev" aria-hidden="true"></div>
     </div>
     <div class="card dtcard" id="dtcard" hidden>
-      <div class="phead"><h2>Decision tree</h2><span class="small">If Black does this, you play that. Pick Black's choice to follow the tree.</span></div>
+      <div class="phead"><h2>Decision tree</h2><span class="small" id="dtsub"></span></div>
       <div class="dt"><div class="dtflow" id="dtflow"></div><div class="dtside"><div class="board" id="dtboard" aria-hidden="true"></div><div class="dtcap" id="dtcap"></div></div></div>
       <h3 class="dtrh">Rules of thumb</h3><div class="dtrules" id="dtrules"></div>
     </div>
@@ -3996,10 +3996,16 @@ function dtLevels() {
 const dtNum = pgn => { const n = Courses.sansOf(pgn).length; return Math.floor(n / 2) + 1 + (n % 2 ? '...' : '.'); };
 function dtShow(o) {
   const C = LEARN.C, b = new Chess();
-  if (!o) { // the start: the course's first move
-    const p = C.lines[0].plies[0];
-    $('dtboard').innerHTML = boardHtml({ fen: b.fen(), arrows: [{ uci: p.uci, color: GREEN }] }, C.color === 'b');
-    $('dtcap').innerHTML = `Every game starts with <span class="dtmv">1.${esc(p.san)}</span>. Then pick what Black plays.`;
+  if (!o) { // the start: the course's first move (for Black: White's first move and your answer)
+    const [p, q] = C.lines[0].plies;
+    if (C.color === 'w') {
+      $('dtboard').innerHTML = boardHtml({ fen: b.fen(), arrows: [{ uci: p.uci, color: GREEN }] }, false);
+      $('dtcap').innerHTML = `Every game starts with <span class="dtmv">1.${esc(p.san)}</span>. Then pick what Black plays.`;
+    } else {
+      b.move(p.san);
+      $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: [p.uci.slice(0, 2), p.uci.slice(2, 4)], arrows: [{ uci: q.uci, color: GREEN }] }, true);
+      $('dtcap').innerHTML = `White plays <span class="dtmv">1.${esc(p.san)}</span> and you answer <span class="dtmv">1...${esc(q.san)}</span>. Then pick what White plays.`;
+    }
     return;
   }
   let last = null;
@@ -4016,9 +4022,11 @@ function renderDTree() {
   $('dtcard').hidden = !C.tree;
   if (!C.tree) return;
   if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null });
+  const opp = C.color === 'w' ? 'Black' : 'White';
+  $('dtsub').textContent = `If ${opp} does this, you play that. Pick ${opp}'s choice to follow the tree.`;
   const lv = dtLevels();
   const crumbs = DT.path.length ? `<div class="dtcrumb"><button data-dtk="-1">↺ Start over</button>${DT.path.length > 1 ? `<button data-dtk="${DT.path.length - 2}">← Back one step</button>` : ''}</div>` : '';
-  const card = (o, k, i) => `<button class="dto${DT.path[k] === i ? ' sel' : ''}" data-dt="${k}:${i}"><span class="dtif">If Black plays</span><b class="dtc">${esc(o.if)}</b><span class="dtplay">➜ ${dtNum(o.pgn)}${esc(o.play)}</span><span class="dtwhy">${esc(o.why)}</span>${o.next ? `<span class="dtnext">${DT.path[k] === i ? '▾ next choice below' : '▸ more choices'}</span>` : ''}</button>`;
+  const card = (o, k, i) => `<button class="dto${DT.path[k] === i ? ' sel' : ''}" data-dt="${k}:${i}"><span class="dtif">If ${LEARN.C.color === 'w' ? 'Black' : 'White'} plays</span><b class="dtc">${esc(o.if)}</b><span class="dtplay">➜ ${dtNum(o.pgn)}${esc(o.play)}</span><span class="dtwhy">${esc(o.why)}</span>${o.next ? `<span class="dtnext">${DT.path[k] === i ? '▾ next choice below' : '▸ more choices'}</span>` : ''}</button>`;
   // earlier steps fold to the chosen card, with the other choices as small buttons; the last step shows every card
   $('dtflow').innerHTML = crumbs + lv.map((node, k) => {
     const past = DT.path[k] != null && k < lv.length - 1;
@@ -4076,13 +4084,16 @@ function startEndgame(id) {
 // Your games in this opening. White: own first move is the course's first move and its signature move
 // (the second move of the main line, Bf4 for the London) comes within your first three moves.
 // Black: the game starts with the main line's first two moves (1.e4 c6, 1.d4 d5).
+// A course can say instead which games are its own: match = move sequences a game starts with (any of them).
 function renderLearnGames() {
   const C = LEARN.C, el = $('lgames');
   if (!R.games.size) { el.innerHTML = `<p class="empty">Build a playing report and this card shows how your own ${esc(C.name)} games went: your score, where you left the course, and which replies it doesn't cover yet.</p>`; return; }
   const own = C.color === 'w' ? 0 : 1, main = C.lines[0].plies.filter(p => p.mine).map(p => p.san);
   const mineC = [...R.games.entries()].filter(([, G]) => G.sum && G.sum.color === C.color);
-  const p0 = C.lines[0].plies, start = C.color === 'w' ? `1.${main[0]} with an early ${main[1]}` : `1.${p0[0].san} ${p0[1].san}`;
-  const isIt = C.color === 'b'
+  const p0 = C.lines[0].plies, start = C.match ? C.match[0] : C.color === 'w' ? `1.${main[0]} with an early ${main[1]}` : `1.${p0[0].san} ${p0[1].san}`;
+  const pre = C.match && C.match.map(m => Courses.sansOf(m));
+  const isIt = pre ? G => pre.some(ms => ms.length <= G.game.moves.length && ms.every((san, i) => G.game.moves[i].san === san))
+    : C.color === 'b'
     ? G => G.game.moves.length > 1 && G.game.moves[0].san === p0[0].san && G.game.moves[1].san === p0[1].san
     : G => { const ms = G.game.moves.filter((m, i) => i % 2 === own).slice(0, 3).map(m => m.san); return ms[0] === main[0] && ms.includes(main[1]); };
   const inC = mineC.filter(([, G]) => isIt(G)), other = mineC.filter(([, G]) => !isIt(G));

@@ -1696,7 +1696,686 @@ const Courses = (() => {
         } },
     ],
   };
-  const LIST = [LONDON, CARO, SLAV];
+  const VSLONDON = {
+    id: 'vslondon', name: 'Beat the London', color: 'b', sig: ['d5', 'c5'],
+    match: ['1.d4 d5 2.Bf4', '1.d4 d5 2.Nf3 Nf6 3.Bf4'],
+    tag: 'An active answer to the London System: hit d4 early and go after White\'s best bishop.',
+    intro: 'Against 1.d4 and 2.Bf4 you play 2...c5 at once, before White\'s pyramid of pawns (e3, c3, d4) is ready. Then ...Nc6, ...Nf6 and the key move ...Qb6, hitting b2, which the London bishop has left without a guard. When White guards b2, chase the f4 bishop with ...Nh5 and win the bishop pair. Many natural White moves (Nbd2, Qd1) simply drop the b2 pawn. Each line below covers one of White\'s replies; the traps show the most common ways White goes wrong.',
+    ideas: [
+      ['Hit d4 before c3', 'Play ...c5 on move 2. With pressure on d4 straight away, White can\'t set up the London on autopilot.'],
+      ['...Qb6 against b2', 'The f4 bishop has left b2 without a guard. ...Qb6 makes White spend a move on it, and natural moves like Nbd2 drop the pawn.'],
+      ['Chase the London bishop', 'Once b2 is guarded, ...Nh5 hits the f4 bishop, White\'s best piece. Taking it gives you the bishop pair.'],
+      ['...c4 for space', 'When White\'s queen comes to b3, ...c4 kicks it away, gains queenside space and keeps White\'s bishop off d3.'],
+      ['Bishop out before ...e6', 'As in the Slav, get the c8 bishop to f5 or g4 before ...e6.'],
+    ],
+    lines: [
+      { id: 'main', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: ...Qb6 and ...c4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qc1 e6 9.Nbd2 Nh5 10.Be5 f6 11.Bg3 g5 12.b3 cxb3',
+        notes: {
+          '1...d5': 'Take your share of the centre.',
+          '2.Bf4': 'The London System: the bishop comes out before e3.',
+          '2...c5': 'The sharpest answer to the London: hit d4 before White\'s pyramid (e3 and c3) is ready.',
+          '3.e3': 'The usual London move, backing up d4.',
+          '3...Nc6': 'More pressure on d4.',
+          '4...Nf6': 'Develop. ...Qb6 and ...Bf5 or ...Bg4 are kept in reserve.',
+          '5.c3': 'The pyramid is complete: c3 and e3 hold d4.',
+          '5...Qb6': 'The key idea against the London: hit b2, which the f4 bishop no longer guards.',
+          '6.Qb3': 'White offers a queen trade.',
+          '6...c4': 'Kick the queen away. The c4 pawn takes queenside space and keeps White\'s bishop off d3.',
+          '7.Qc2': 'The queen guards b2 and eyes f5.',
+          '7...Bf5': 'Hit the queen. Qxf5 is impossible: it leaves b2 and the rook on a1 hanging.',
+          '8.Qc1': 'Back to c1, guarding b2.',
+          '8...e6': 'Now ...e6 is fine: your bishop is already outside the pawn chain.',
+          '9...Nh5': 'Go after the London bishop, White\'s best piece.',
+          '10...f6': 'Chase the bishop again: it can\'t stay in the centre.',
+          '11...g5': 'Kingside space. ...Nxg3 is always there, and ...g4 can kick the f3 knight.',
+          '12.b3': 'White hits c4 to break up your queenside.',
+          '12...cxb3': 'Take: the c-file opens for you and White\'s queenside is loose.'
+        } },
+      { id: 'main-bg5', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: 10.Bg5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qc1 e6 9.Nbd2 Nh5 10.Bg5 f6',
+        notes: {
+          '10...f6': 'Hit the bishop again. It has to give way, and ...g5 and ...Nxg3 follow, winning the bishop pair.'
+        } },
+      { id: 'main-be2', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: 10.Be2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qc1 e6 9.Nbd2 Nh5 10.Be2 Nxf4 11.exf4 Bd6 12.O-O O-O',
+        notes: {
+          '10...Nxf4': 'Take the London bishop: the bishop pair is yours and White\'s pawns are doubled.',
+          '11...Bd6': 'Aim at f4, the weak spot in White\'s structure.',
+          '12...O-O': 'Castle. Black has the two bishops and an easy game.'
+        } },
+      { id: 'main-9be2', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: 9.Be2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qc1 e6 9.Be2 Nh5 10.Bg3 Nxg3 11.hxg3 Be7 12.Nbd2 h5',
+        notes: {
+          '9...Nh5': 'Same idea as always: chase the London bishop.',
+          '10...Nxg3': 'Take it: the bishop pair is yours.',
+          '11...Be7': 'Develop. Don\'t castle short into the open h-file yet.',
+          '12...h5': 'Stop g4 and keep the h-file closed. Your king can wait in the centre.'
+        } },
+      { id: 'main-9nh4', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: 9.Nh4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qc1 e6 9.Nh4 Be4 10.Nd2 Be7 11.Nhf3 Bf5 12.Be2 O-O',
+        notes: {
+          '9...Be4': 'Step aside: on e4 the bishop is safe from the knight and blocks f3.',
+          '10...Be7': 'Develop and get ready to castle.',
+          '11...Bf5': 'The knight has gone back, so the bishop returns to its best diagonal.',
+          '12...O-O': 'Castle. Black is comfortable, with space on the queenside.'
+        } },
+      { id: 'main-8qd1', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Main line: 8.Qd1?! drops b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qd1 Qxb2 9.Nbd2 e6 10.e4 Bxe4 11.Rc1 Ba3',
+        notes: {
+          '8.Qd1': 'A mistake: the queen leaves b2 without a guard.',
+          '8...Qxb2': 'Take the pawn. Your queen is safe there and hits c3.',
+          '9...e6': 'Develop and open the f8 bishop.',
+          '10...Bxe4': 'Another pawn: e4 was defended only once.',
+          '11...Ba3': 'Hit the rook. Black is two pawns up and the queenside is yours.'
+        } },
+      { id: 'qtrade', ch: 'Main line (4.Nf3 and 5.c3)', name: 'White trades queens on b6',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qxb6 axb6 8.Nbd2 h6 9.Be2 Bf5 10.a3 e6 11.h3 b5',
+        notes: {
+          '7...axb6': 'Take toward the centre: the a-file opens for your rook.',
+          '8...h6': 'Make room for the bishop on h7, so Nh4 can\'t trade it off.',
+          '9...Bf5': 'Bishop out, with h7 as a retreat.',
+          '10...e6': 'Now ...e6, with the bishop outside the chain.',
+          '11...b5': 'Queenside space: ...b4 next opens lines where you are stronger.'
+        } },
+      { id: 'qtrade-na3', ch: 'Main line (4.Nf3 and 5.c3)', name: 'Queen trade, then 8.Na3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qxb6 axb6 8.Na3 Bf5 9.Ne5 e6 10.Nb5 Ra5 11.Nc7+ Ke7',
+        notes: {
+          '8...Bf5': 'Develop. The knight on a3 is heading for b5.',
+          '9...e6': 'Solid: d5 is firm and the f8 bishop is free.',
+          '10...Ra5': 'Take the rook out of the Nc7 fork and hit the knight on b5.',
+          '11...Ke7': 'With queens off, the king is safe on e7. The knight on c7 is far from home.'
+        } },
+      { id: '7qd1', ch: 'Main line (4.Nf3 and 5.c3)', name: '7.Qd1?! drops b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qd1 Qxb2 8.Nbd2 Bf5 9.Be2 e6 10.O-O Qxc3',
+        notes: {
+          '7.Qd1': 'A mistake: b2 is left hanging.',
+          '7...Qxb2': 'Take the free pawn.',
+          '8...Bf5': 'Develop, with an eye on c2 and b1.',
+          '9...e6': 'Open the f8 bishop and get ready to castle.',
+          '10...Qxc3': 'A second pawn. Black is two pawns up.'
+        } },
+      { id: '6qc2', ch: 'Main line (4.Nf3 and 5.c3)', name: '6.Qc2 guards b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qc2 Nh5 7.Be5 f6 8.dxc5 Qxc5 9.Bd4 Qa5',
+        notes: {
+          '6.Qc2': 'White guards b2 with the queen.',
+          '6...Nh5': 'With b2 guarded, go after the London bishop.',
+          '7...f6': 'Chase it again.',
+          '8...Qxc5': 'Take back. The bishop on e5 is still attacked.',
+          '9...Qa5': 'Step aside: the queen stays active and watches the queenside.'
+        } },
+      { id: '6qc1', ch: 'Main line (4.Nf3 and 5.c3)', name: '6.Qc1 guards b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qc1 Nh5 7.Be5 f6 8.dxc5 Qxc5 9.b4 Qb6',
+        notes: {
+          '6.Qc1': 'White guards b2 from c1.',
+          '6...Nh5': 'With b2 guarded, go after the London bishop.',
+          '7...f6': 'Chase it again.',
+          '8...Qxc5': 'Take back. The bishop on e5 is still attacked.',
+          '9...Qb6': 'Back to b6, out of the pawn\'s way, eyeing f2 and e3.'
+        } },
+      { id: '6b3', ch: 'Main line (4.Nf3 and 5.c3)', name: '6.b3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.b3 Bg4 7.dxc5 Qxc5 8.Be2 e6 9.h3 Bxf3',
+        notes: {
+          '6...Bg4': 'b3 has loosened c3: pin the knight and keep pressing d4.',
+          '7...Qxc5': 'Take back. White\'s queenside is loose after b3.',
+          '8...e6': 'Open the bishop and get ready to castle.',
+          '9...Bxf3': 'Trade before the bishop gets chased. Next ...Bd6 or ...Be7 and castle.'
+        } },
+      { id: '6nbd2', ch: 'Main line (4.Nf3 and 5.c3)', name: '6.Nbd2?! drops b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Nbd2 Qxb2 7.Rb1 Qxc3 8.Bb5 e6 9.O-O Bd7',
+        notes: {
+          '6.Nbd2': 'Natural, but it drops b2.',
+          '6...Qxb2': 'Take it. White gets some play, but you are a pawn up.',
+          '7...Qxc3': 'A second pawn. The queen comes home later via a5 or b4.',
+          '8...e6': 'Open the bishop and get ready to castle.',
+          '9...Bd7': 'Break the pin on c6. Black is two pawns up.'
+        } },
+      { id: '5nbd2', ch: 'Other fifth moves', name: '5.Nbd2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Nbd2 Qb6 6.dxc5 Qxb2 7.Rb1 Qc3 8.Bb5 e6',
+        notes: {
+          '5...Qb6': 'The usual hit on b2.',
+          '6...Qxb2': 'Take: the pawn on c5 can be won back later.',
+          '7...Qc3': 'Out of the rook\'s way, watching the d2 knight.',
+          '8...e6': 'Open the bishop to win back c5. You are comfortable.'
+        } },
+      { id: '5bb5', ch: 'Other fifth moves', name: '5.Bb5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Bb5 Qa5+ 6.Nc3 Ne4 7.O-O Nxc3 8.Bxc6+ bxc6',
+        notes: {
+          '5...Qa5+': 'A check that also hits the bishop on b5.',
+          '6...Ne4': 'Pile up on the pinned knight on c3.',
+          '7...Nxc3': 'Take it: White\'s queenside pawns get split.',
+          '8...bxc6': 'Take back toward the centre. You have the two bishops, and White\'s pawns are damaged too.'
+        } },
+      { id: '5bd3', ch: 'Other fifth moves', name: '5.Bd3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Bd3 Bg4 6.c3 Qb6 7.b3 e6 8.h3 Bh5',
+        notes: {
+          '5...Bg4': 'Develop with a pin, before ...e6 shuts the bishop in.',
+          '6...Qb6': 'The usual hit on b2.',
+          '7...e6': 'Open the bishop and get ready to castle.',
+          '8...Bh5': 'Keep the pin.'
+        } },
+      { id: '5be2', ch: 'Other fifth moves', name: '5.Be2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Be2 cxd4 6.exd4 Qb6 7.Nc3 Bg4 8.Na4 Qd8',
+        notes: {
+          '5...cxd4': 'Open the c-file and make White decide about d4.',
+          '6...Qb6': 'Hit b2 and d4 at once.',
+          '7...Bg4': 'More pressure on d4 by pinning one of its defenders.',
+          '8...Qd8': 'Back to safety. White\'s knight on a4 is offside.'
+        } },
+      { id: '5dxc5', ch: 'Other fifth moves', name: '5.dxc5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.dxc5 e6 6.c4 Bxc5 7.Be2 Qb6 8.Nc3 dxc4',
+        notes: {
+          '5...e6': 'Open the f8 bishop: c5 is won back next.',
+          '6...Bxc5': 'Pawn back, bishop active.',
+          '7...Qb6': 'Hit b2, and line up on f2 with the c5 bishop.',
+          '8...dxc4': 'Take: White\'s bishop has to spend a move on c4.'
+        } },
+      { id: '5nc3', ch: 'Other fifth moves', name: '5.Nc3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Nc3 Bg4 6.Bb5 e6 7.h3 cxd4 8.exd4 Bxf3',
+        notes: {
+          '5...Bg4': 'Pin the knight before ...e6.',
+          '6...e6': 'Open the bishop. c6 is well guarded.',
+          '7...cxd4': 'Exchange in the centre before deciding about the bishop.',
+          '8...Bxf3': 'Trade: d4 loses a defender.'
+        } },
+      { id: '5h3', ch: 'Other fifth moves', name: '5.h3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.h3 Qb6 6.Nc3 c4 7.Qc1 Qa5 8.Be2 Bf5',
+        notes: {
+          '5...Qb6': 'The usual hit on b2.',
+          '6...c4': 'Don\'t grab b2 yet (Nb5 or Rb1 would give White play). Take queenside space instead.',
+          '7...Qa5': 'Pin the knight: ...Bb4 and ...Ne4 can follow.',
+          '8...Bf5': 'Bishop out before ...e6.'
+        } },
+      { id: '5ne5', ch: 'Other fifth moves', name: '5.Ne5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.Ne5 e6 6.Bb5 Qa5+ 7.Nc3 Bd7 8.Nxd7 Nxd7',
+        notes: {
+          '5...e6': 'Solid: open the bishop and keep d5 firm.',
+          '6...Qa5+': 'Check, so the knight blocks on c3 and gets pinned.',
+          '7...Bd7': 'Break the pin on c6.',
+          '8...Nxd7': 'Take back. White\'s e5 knight is gone and you are comfortable.'
+        } },
+      { id: '5c4', ch: 'Other fifth moves', name: '5.c4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c4 Bg4 6.Be2 dxc4 7.h3 Bxf3 8.Bxf3 cxd4',
+        notes: {
+          '5...Bg4': 'Pin the knight that defends d4.',
+          '6...dxc4': 'Grab c4: now d4 is weak.',
+          '7...Bxf3': 'Remove a defender of d4.',
+          '8...cxd4': 'Strike again in the centre while White\'s king is still in the middle.'
+        } },
+      { id: '4c3', ch: '4.c3 and 3.c3', name: '4.c3 Qb6 5.Qb3 c4 6.Qc2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Qb3 c4 6.Qc2 e5 7.dxe5 Bf5 8.Qc1 g5 9.Bxg5 Nxe5',
+        notes: {
+          '4...Qb6': 'Hit b2 straight away, before White\'s knight reaches f3.',
+          '5...c4': 'Kick the queen off b3.',
+          '6...e5': 'Strike in the centre at once: with White\'s knight still on g1 the break is strong.',
+          '7...Bf5': 'Hit the queen with tempo. The e5 pawn can be won back.',
+          '8...g5': 'Attack the bishop. If Bxg5, the e5 pawn falls and your pieces become very active.',
+          '9...Nxe5': 'The knight lands in the centre. You are a pawn down for now, but your lead in development gives strong play.'
+        } },
+      { id: '4c3-qxb6', ch: '4.c3 and 3.c3', name: '4.c3: White trades queens',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Qb3 c4 6.Qxb6 axb6 7.Be2 Nf6 8.a3 Bf5 9.Nf3 e6',
+        notes: {
+          '6...axb6': 'Take toward the centre: the a-file opens.',
+          '7...Nf6': 'Develop.',
+          '8...Bf5': 'Bishop out before ...e6.',
+          '9...e6': 'Solid. Queenside space is yours: ...b5 and ...b4 later.'
+        } },
+      { id: '4c3-qd1', ch: '4.c3 and 3.c3', name: '4.c3: 6.Qd1',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Qb3 c4 6.Qd1 Qxb2 7.Nd2 Qxc3 8.Be2 Nf6 9.h4 Bf5',
+        notes: {
+          '6.Qd1': 'A mistake: b2 is left unguarded.',
+          '6...Qxb2': 'Take the pawn.',
+          '7...Qxc3': 'And another.',
+          '8...Nf6': 'Develop: the queen has done enough.',
+          '9...Bf5': 'Bishop out. Black is two pawns up.'
+        } },
+      { id: '4c3-qc2', ch: '4.c3 and 3.c3', name: '4.c3 Qb6 5.Qc2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Qc2 Nf6 6.Nf3 Nh5 7.Be5 f6 8.dxc5 Qxc5',
+        notes: {
+          '5...Nf6': 'Develop. ...Nh5 to chase the bishop comes next.'
+        } },
+      { id: '4c3-qc1', ch: '4.c3 and 3.c3', name: '4.c3 Qb6 5.Qc1',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Qc1 Nf6 6.Nf3 Nh5 7.Be5 f6 8.dxc5 Qxc5',
+        notes: {
+          '5...Nf6': 'Develop. ...Nh5 to chase the bishop comes next.'
+        } },
+      { id: '4c3-b3', ch: '4.c3 and 3.c3', name: '4.c3 Qb6 5.b3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.b3 Nf6 6.Nf3 Bg4 7.dxc5 Qxc5 8.Be2 e6',
+        notes: {
+          '5...Nf6': 'Develop. b3 has loosened c3, a target for ...Bg4 and ...Qa5 later.'
+        } },
+      { id: '4c3-nd2', ch: '4.c3 and 3.c3', name: '4.c3 Qb6 5.Nd2?! drops b2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.c3 Qb6 5.Nd2 Qxb2 6.Rb1 Qxc3 7.Bb5 Bd7 8.Ba4 b6',
+        notes: {
+          '5.Nd2': 'Natural, but it drops b2.',
+          '5...Qxb2': 'Take it: b2 has no defender.',
+          '6...Qxc3': 'A second pawn.',
+          '7...Bd7': 'Break the pin on c6.',
+          '8...b6': 'Firm up the queenside: c5 is covered. Black is two pawns up.'
+        } },
+      { id: '3c3', ch: '4.c3 and 3.c3', name: '3.c3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.c3 Nc6 4.e3 Qb6 5.Qc2 Nf6 6.Nf3 Nh5',
+        notes: {
+          '3...Nc6': 'Develop and press d4.'
+        } },
+      { id: '3c3-nf3', ch: '4.c3 and 3.c3', name: '3.c3 Nc6 4.Nf3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.c3 Nc6 4.Nf3 Qb6 5.Qb3 c4 6.Qc2 Bf5',
+        notes: {
+          '4...Qb6': 'Hit b2.',
+          '5...c4': 'Kick the queen away.',
+          '6...Bf5': 'Hit the queen again with a developing move.'
+        } },
+      { id: '3c3-nd2', ch: '4.c3 and 3.c3', name: '3.c3 Nc6 4.Nd2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.c3 Nc6 4.Nd2 cxd4 5.cxd4 Nxd4 6.e4 dxe4 7.Ne2 Nc6',
+        notes: {
+          '4...cxd4': 'Exchange: after cxd4 the d4 pawn is weak.',
+          '5...Nxd4': 'Win the pawn: the knight on d2 blocks the queen from defending it.',
+          '6...dxe4': 'Another pawn.',
+          '7...Nc6': 'Step away from the knight. Black is two pawns up.'
+        } },
+      { id: '3c3-dxc5', ch: '4.c3 and 3.c3', name: '3.c3 Nc6 4.dxc5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.c3 Nc6 4.dxc5 e5 5.Bg3 Bxc5 6.e4 Nf6 7.exd5 Nxd5',
+        notes: {
+          '4...e5': 'Take the centre with a hit on the bishop.',
+          '5...Bxc5': 'Pawn back, bishop active.',
+          '6...Nf6': 'Develop, hitting e4.',
+          '7...Nxd5': 'Take back: you lead in development.'
+        } },
+      { id: '4nd2', ch: 'Other fourth moves', name: '4.Nd2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nd2 cxd4 5.exd4 Nxd4 6.Ngf3 Nc6 7.Bb5 e6',
+        notes: {
+          '4...cxd4': 'Exchange now.',
+          '5...Nxd4': 'Win the pawn: the knight on d2 blocks the queen from defending it.',
+          '6...Nc6': 'Step back from the knight. A clean pawn up.',
+          '7...e6': 'Calm: open the bishop and castle. The pin on c6 is not dangerous.'
+        } },
+      { id: '4nc3', ch: 'Other fourth moves', name: '4.Nc3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nc3 a6 5.Nf3 Bg4 6.h3 cxd4 7.exd4 Bh5',
+        notes: {
+          '4...a6': 'Keep White\'s knight and bishop off b5.',
+          '5...Bg4': 'Pin the knight before ...e6.',
+          '6...cxd4': 'Exchange first.',
+          '7...Bh5': 'Keep the pin.'
+        } },
+      { id: '4bb5', ch: 'Other fourth moves', name: '4.Bb5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Bb5 cxd4 5.exd4 Qa5+ 6.Nc3 Nf6 7.h3 Ne4',
+        notes: {
+          '4...cxd4': 'Exchange first.',
+          '5...Qa5+': 'A check that also hits the bishop on b5.',
+          '6...Nf6': 'Develop. ...Ne4 on the pinned knight comes next.',
+          '7...Ne4': 'Pile up on c3.'
+        } },
+      { id: '4dxc5', ch: 'Other fourth moves', name: '4.dxc5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.dxc5 e5 5.Bg3 Bxc5 6.Nf3 e4 7.Nd4 Nxd4',
+        notes: {
+          '4...e5': 'Take the centre with a hit on the bishop.',
+          '5...Bxc5': 'Pawn back.',
+          '6...e4': 'Kick the knight off f3.',
+          '7...Nxd4': 'Trade off the centralised knight. Black has more space.'
+        } },
+      { id: '4bd3', ch: 'Other fourth moves', name: '4.Bd3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Bd3 cxd4 5.exd4 Nxd4 6.Nf3 Nc6 7.O-O Nf6',
+        notes: {
+          '4...cxd4': 'Exchange now.',
+          '5...Nxd4': 'Take: the bishop on d3 blocks the queen from defending d4.',
+          '6...Nc6': 'Back to safety. White has some development for the pawn.',
+          '7...Nf6': 'Develop and get ready to castle.'
+        } },
+      { id: '4be2', ch: 'Other fourth moves', name: '4.Be2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Be2 Nf6 5.Nf3 cxd4 6.exd4 Qb6 7.Nc3 Bg4',
+        notes: {
+          '4...Nf6': 'Develop.'
+        } },
+      { id: '3dxc5-nf3', ch: 'Other third moves', name: '3.dxc5 e6 4.Nf3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.Nf3 Nf6 5.e3 Nc6 6.c4 Bxc5 7.Be2 Qb6',
+        notes: {
+          '3...e6': 'Open the bishop so it can take back on c5.',
+          '4...Nf6': 'Develop.',
+          '5...Nc6': 'Develop. ...Bxc5 next.'
+        } },
+      { id: '3dxc5-e4', ch: 'Other third moves', name: '3.dxc5 e6 4.e4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.e4 Nc6 5.exd5 exd5 6.Nc3 Nf6 7.Nb5 Bxc5',
+        notes: {
+          '4...Nc6': 'Develop. No need to take on e4.',
+          '5...exd5': 'Take back: open lines for your pieces.',
+          '6...Nf6': 'Develop.',
+          '7...Bxc5': 'Pawn back. Nc7+ isn\'t a threat: your queen covers c7.'
+        } },
+      { id: '3dxc5-e3', ch: 'Other third moves', name: '3.dxc5 e6 4.e3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.e3 Nf6 5.b4 Nc6 6.c3 a5 7.Bb5 axb4',
+        notes: {
+          '4...Nf6': 'Develop.',
+          '5...Nc6': 'Develop and hit b4.',
+          '6...a5': 'Undermine the pawns holding c5.',
+          '7...axb4': 'Open the a-file for your rook.'
+        } },
+      { id: '3e4', ch: 'Other third moves', name: '3.e4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e4 dxe4 4.d5 Nf6 5.Nc3 a6 6.Qe2 g6',
+        notes: {
+          '3...dxe4': 'Take the pawn.',
+          '4...Nf6': 'Defend e4 with a developing move.',
+          '5...a6': 'Keep the knight off b5.',
+          '6...g6': 'Fianchetto: the bishop on g7 will hit the long diagonal.'
+        } },
+      { id: '3nc3', ch: 'Other third moves', name: '3.Nc3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.Nc3 Nf6 4.e3 cxd4 5.exd4 a6',
+        notes: {
+          '3...Nf6': 'Develop.',
+          '4...cxd4': 'Exchange in the centre.',
+          '5...a6': 'Keep the knight and bishop off b5.'
+        } },
+      { id: '3nf3', ch: 'Other third moves', name: '3.Nf3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.Nf3 Nc6 4.e3 Nf6',
+        notes: {
+          '3...Nc6': 'Develop. After 4.e3 Nf6 you are back in the main line.'
+        } },
+      { id: '3nf3-c3', ch: 'Other third moves', name: '3.Nf3 Nc6 4.c3',
+        pgn: '1.d4 d5 2.Bf4 c5 3.Nf3 Nc6 4.c3 Qb6 5.Qb3 c4',
+        notes: {
+
+        } },
+      { id: '3nf3-dxc5', ch: 'Other third moves', name: '3.Nf3 Nc6 4.dxc5',
+        pgn: '1.d4 d5 2.Bf4 c5 3.Nf3 Nc6 4.dxc5 Nf6 5.e3 e6 6.c4 Bxc5 7.Be2 Qb6',
+        notes: {
+          '4...Nf6': 'Develop: ...e6 and ...Bxc5 come next.'
+        } },
+      { id: '3c4', ch: 'Other third moves', name: '3.c4',
+        pgn: '1.d4 d5 2.Bf4 c5 3.c4 cxd4 4.Nf3 Nf6 5.Nxd4 Nbd7 6.cxd5 Nxd5',
+        notes: {
+          '3...cxd4': 'Take: White\'s centre is gone.',
+          '4...Nf6': 'Develop. White has to spend time winning d4 back.',
+          '5...Nbd7': 'Develop; ...e5 can come later.',
+          '6...Nxd5': 'Take back: an open, equal game.'
+        } },
+      { id: '2nf3', ch: 'London move orders and other second moves', name: '2.Nf3 Nf6 3.Bf4',
+        pgn: '1.d4 d5 2.Nf3 Nf6 3.Bf4 c5 4.e3 Nc6',
+        notes: {
+          '2...Nf6': 'Develop and wait for White to show the plan.',
+          '3...c5': 'Same idea: hit d4 before c3.',
+          '4...Nc6': 'Back in the main setup.'
+        } },
+      { id: '2nf3-c3', ch: 'London move orders and other second moves', name: '2.Nf3 Nf6 3.Bf4 c5 4.c3',
+        pgn: '1.d4 d5 2.Nf3 Nf6 3.Bf4 c5 4.c3 Nc6 5.a3 c4',
+        notes: {
+          '4...Nc6': 'Develop and press d4.',
+          '5...c4': 'Take queenside space and keep the bishop off d3.'
+        } },
+      { id: '2nf3-dxc5', ch: 'London move orders and other second moves', name: '2.Nf3 Nf6 3.Bf4 c5 4.dxc5',
+        pgn: '1.d4 d5 2.Nf3 Nf6 3.Bf4 c5 4.dxc5 Nc6 5.e3 e6 6.c4 Bxc5 7.Be2 Qb6',
+        notes: {
+          '4...Nc6': 'Develop: ...e6 and ...Bxc5 come next.'
+        } },
+      { id: '2nf3-e3', ch: 'London move orders and other second moves', name: '2.Nf3 Nf6 3.e3 (Colle)',
+        pgn: '1.d4 d5 2.Nf3 Nf6 3.e3 e6 4.Bd3 Be7 5.Nbd2 O-O 6.b3 a5',
+        notes: {
+          '3...e6': 'Solid against the Colle setup.',
+          '4...Be7': 'Develop.',
+          '5...O-O': 'Castle.',
+          '6...a5': 'Space, and ...a4 can open the a-file.'
+        } },
+      { id: '2e3', ch: 'London move orders and other second moves', name: '2.e3 and the Stonewall',
+        pgn: '1.d4 d5 2.e3 Nf6 3.Bd3 c5 4.dxc5 e6 5.Nf3 Bxc5 6.O-O Nc6',
+        notes: {
+          '2...Nf6': 'Develop.',
+          '3...c5': 'Hit d4.',
+          '4...e6': 'Open the bishop to take back on c5.',
+          '5...Bxc5': 'Pawn back.',
+          '6...Nc6': 'Develop. Black is comfortable.'
+        } },
+      { id: 'jobava', ch: 'London move orders and other second moves', name: 'Jobava London (2.Nc3, 3.Bf4)',
+        pgn: '1.d4 d5 2.Nc3 Nf6 3.Bf4 Bf5 4.Nf3 e6 5.e3 Bd6 6.Ne5 Nbd7',
+        notes: {
+          '2...Nf6': 'Develop.',
+          '3...Bf5': 'Your bishop comes out, mirroring White\'s.',
+          '4...e6': 'Solid.',
+          '5...Bd6': 'Challenge the f4 bishop.',
+          '6...Nbd7': 'Challenge the knight on e5.'
+        } },
+      { id: 'veresov', ch: 'London move orders and other second moves', name: 'Veresov (3.Bg5)',
+        pgn: '1.d4 d5 2.Nc3 Nf6 3.Bg5 h6 4.Bxf6 exf6 5.Nf3 c6',
+        notes: {
+          '3...h6': 'Ask the bishop.',
+          '4...exf6': 'Take with the e-pawn: your bishops come out easily.',
+          '5...c6': 'Solid: d5 is secure and the two bishops are yours.'
+        } },
+      { id: '2c4', ch: 'London move orders and other second moves', name: '2.c4: the Queen\'s Gambit',
+        pgn: '1.d4 d5 2.c4 c6',
+        notes: {
+          '2...c6': 'The Queen\'s Gambit: answer with the Slav (see the Slav course).'
+        } },
+      { id: '2bg5', ch: 'London move orders and other second moves', name: '2.Bg5',
+        pgn: '1.d4 d5 2.Bg5 c5 3.e3 Nc6 4.c4 cxd4 5.exd4 h6',
+        notes: {
+          '2...c5': 'Hit d4 at once.',
+          '3...Nc6': 'More pressure on d4.',
+          '4...cxd4': 'Exchange.',
+          '5...h6': 'Ask the bishop to decide.'
+        } },
+      { id: '2e4', ch: 'London move orders and other second moves', name: '2.e4 (Blackmar-Diemer)',
+        pgn: '1.d4 d5 2.e4 dxe4 3.Nc3 Nf6 4.f3 Bf5 5.fxe4 Nxe4',
+        notes: {
+          '2...dxe4': 'Take the gambit pawn.',
+          '3...Nf6': 'Defend e4 and develop.',
+          '4...Bf5': 'Develop with an eye on e4.',
+          '5...Nxe4': 'Take back: the knight is strong in the centre and Black is fine.'
+        } },
+      { id: 'trap-qxf5', ch: 'Traps', name: 'Trap: 8.Qxf5?? Qxb2',
+        pgn: '1.d4 d5 2.Bf4 c5 3.e3 Nc6 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5 8.Qxf5 Qxb2 9.Bxc4 dxc4 10.O-O e6',
+        notes: {
+          '8.Qxf5': 'White grabs the bishop, but forgets b2.',
+          '8...Qxb2': 'The queen hits the rook on a1 and the knight behind it: White loses more than the bishop.',
+          '9...dxc4': 'Take the bishop.',
+          '10...e6': 'And now ...e6 hits the queen. Black is winning.'
+        } },
+      { id: 'trap-b4', ch: 'Traps', name: 'Trap: 3.dxc5 e6 4.b4? Qf6!',
+        pgn: '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.b4 Qf6 5.Bxb8 Qxa1 6.Bf4 Qxa2',
+        notes: {
+          '4.b4': 'White tries to hold c5, but loosens the long diagonal.',
+          '4...Qf6': 'Hit the bishop on f4 and the rook on a1 at once.',
+          '5...Qxa1': 'Take the rook.',
+          '6...Qxa2': 'And a pawn. Black is up the exchange and more.'
+        } },
+    ],
+  };
+
+  // Caro-Kann decision tree: White's choice, then your reply (same format as LONDON.tree; pgn ends on White's move)
+  const CA = '1.e4 c6 2.d4 d5';
+  CARO.tree = { q: 'You answer 1.e4 with 1...c6. What does White play next?', opts: [
+    opt('2.d4 (most common)', '1.e4 c6 2.d4', 'd5', 'Challenge e4 at once: now White has to decide what to do with it.', 'adv', { q: 'How does White deal with the attack on e4?', opts: [
+      opt('3.e5, the Advance', CA + ' 3.e5', 'Bf5', 'The point of the Caro-Kann: the bishop comes out before ...e6 locks it in.', 'adv', { q: 'White\'s fourth move?', opts: [
+        opt('4.Nf3, the quiet Short system', CA + ' 3.e5 Bf5 4.Nf3', 'e6', 'Now ...e6 is fine: your bishop is already outside the pawn chain.', 'adv', { q: 'White develops with 5.Be2. Now?', opts: [
+          opt('5.Be2', CA + ' 3.e5 Bf5 4.Nf3 e6 5.Be2', 'c5', 'Strike at d4, the base of White\'s pawn chain.', 'adv', { q: 'White castles. Now?', opts: [
+            opt('6.O-O', CA + ' 3.e5 Bf5 4.Nf3 e6 5.Be2 c5 6.O-O', 'Nc6', 'More pressure on d4. Next ...Qb6 or ...cxd4, then ...Nge7 and ...Ng6 to hit e5.', 'adv'),
+          ] }),
+        ] }),
+        opt('4.Bd3, offering a trade', CA + ' 3.e5 Bf5 4.Bd3', 'Bxd3', 'Take it: in this structure your light bishop is the one that could turn bad.', 'adv-bd3', { q: 'White recaptures with the queen. Now?', opts: [
+          opt('5.Qxd3', CA + ' 3.e5 Bf5 4.Bd3 Bxd3 5.Qxd3', 'e6', 'Solid: your pawns stand on light squares, where you no longer need a bishop.', 'adv-bd3'),
+        ] }),
+        opt('4.Nc3, ready for g4', CA + ' 3.e5 Bf5 4.Nc3', 'e6', 'Solid: the bishop is already out, and it has g6 and h7 if g4 comes.', 'adv-g4'),
+        opt('4.h4, chasing the bishop', CA + ' 3.e5 Bf5 4.h4', 'h5', 'Stop the h-pawn. g4 is no longer a threat: the h-file would open for your rook.', 'adv-h4'),
+      ] }),
+      opt('3.exd5, the Exchange', CA + ' 3.exd5', 'cxd5', 'Take back with the c-pawn: this is why you played ...c6.', 'exch', { q: 'White\'s fourth move?', opts: [
+        opt('4.Bd3, the quiet Exchange', CA + ' 3.exd5 cxd5 4.Bd3', 'Nc6', 'Develop and watch d4.', 'exch', { q: 'White plays 5.c3. Now?', opts: [
+          opt('5.c3', CA + ' 3.exd5 cxd5 4.Bd3 Nc6 5.c3', 'Nf6', 'Natural development.', 'exch', { q: 'White develops with 6.Bf4. Now?', opts: [
+            opt('6.Bf4', CA + ' 3.exd5 cxd5 4.Bd3 Nc6 5.c3 Nf6 6.Bf4', 'Bg4', 'Your bishop comes out before ...e6, as always.', 'exch'),
+          ] }),
+        ] }),
+        opt('4.c4, the Panov Attack', CA + ' 3.exd5 cxd5 4.c4', 'Nf6', 'Defend d5 with a piece.', 'panov', { q: 'White plays 5.Nc3. Now?', opts: [
+          opt('5.Nc3', CA + ' 3.exd5 cxd5 4.c4 Nf6 5.Nc3', 'e6', 'Hold d5 solidly. Here the bishop stays home: it is more like a Queen\'s Gambit.', 'panov', { q: 'White plays 6.Nf3. Now?', opts: [
+            opt('6.Nf3', CA + ' 3.exd5 cxd5 4.c4 Nf6 5.Nc3 e6 6.Nf3', 'Be7', 'Get ready to castle. Later ...dxc4 and pressure on the isolated d-pawn.', 'panov'),
+          ] }),
+        ] }),
+      ] }),
+      opt('3.Nc3, defending e4', CA + ' 3.Nc3', 'dxe4', 'Take the pawn: you get a free hand to develop.', 'classical', { q: 'White takes back. Now?', opts: [
+        opt('4.Nxe4', CA + ' 3.Nc3 dxe4 4.Nxe4', 'Bf5', 'The Classical: your bishop develops with a hit on the knight.', 'classical', { q: 'White moves the knight. Now?', opts: [
+          opt('5.Ng3', CA + ' 3.Nc3 dxe4 4.Nxe4 Bf5 5.Ng3', 'Bg6', 'Keep the bishop on its good diagonal.', 'classical', { q: 'White pushes 6.h4 at the bishop. Now?', opts: [
+            opt('6.h4', CA + ' 3.Nc3 dxe4 4.Nxe4 Bf5 5.Ng3 Bg6 6.h4', 'h6', 'Give the bishop a retreat on h7.', 'classical'),
+          ] }),
+        ] }),
+      ] }),
+      opt('3.Nd2', CA + ' 3.Nd2', 'dxe4', 'Take, just as against 3.Nc3.', 'nd2'),
+      opt('3.f3, the Fantasy', CA + ' 3.f3', 'e6', 'Calm and safe: f3 has weakened White\'s dark squares.', 'fantasy', { q: 'White plays 4.Nc3. Now?', opts: [
+        opt('4.Nc3', CA + ' 3.f3 e6 4.Nc3', 'Bb4', 'Pin the knight and pressure e4.', 'fantasy'),
+      ] }),
+    ] }),
+    opt('2.Nc3, the Two Knights', '1.e4 c6 2.Nc3', 'd5', 'Still challenge e4: that is the whole idea of ...c6.', 'twoknights', { q: 'White plays 3.Nf3. Now?', opts: [
+      opt('3.Nf3', '1.e4 c6 2.Nc3 d5 3.Nf3', 'Bg4', 'Pin the knight and get the bishop out.', 'twoknights', { q: 'White asks the bishop with 4.h3. Now?', opts: [
+        opt('4.h3', '1.e4 c6 2.Nc3 d5 3.Nf3 Bg4 4.h3', 'Bxf3', 'Trade it: your structure stays solid and White\'s queen comes out early.', 'twoknights'),
+      ] }),
+    ] }),
+    opt('2.c4', '1.e4 c6 2.c4', 'd5', 'Play it anyway and open the centre.', 'accpanov', { q: 'White\'s third move?', opts: [
+      opt('3.exd5', '1.e4 c6 2.c4 d5 3.exd5', 'cxd5', 'Recapture.', 'accpanov', { q: 'White takes again with 4.cxd5. Now?', opts: [
+        opt('4.cxd5', '1.e4 c6 2.c4 d5 3.exd5 cxd5 4.cxd5', 'Nf6', 'Don\'t rush to take back: ...Nxd5 next wins the pawn back with good development.', 'accpanov'),
+      ] }),
+      opt('3.e5', '1.e4 c6 2.c4 d5 3.e5', 'd4', 'Grab space. White\'s e5 pawn can become a target.', 'c4-e5'),
+    ] }),
+    opt('2.d3, a slow setup', '1.e4 c6 2.d3', 'd5', 'Take the centre while White is slow.', 'kia', { q: 'White plays 3.Nd2. Now?', opts: [
+      opt('3.Nd2', '1.e4 c6 2.d3 d5 3.Nd2', 'e5', 'Against a slow setup, take the centre yourself.', 'kia'),
+    ] }),
+  ] };
+  CARO.rules = [
+    ['Bishop first, then ...e6', 'Your light bishop comes out (...Bf5 or ...Bg4) before ...e6 shuts it in. The exception is the Panov, where it is more like a Queen\'s Gambit.'],
+    ['If White plays e5', 'Hit the base of the chain with ...c5, then pile on d4 with ...Nc6 and ...Qb6.'],
+    ['If White chases your bishop with pawns', 'Meet h4 with ...h5 or ...h6, and keep the bishop on the h7-b1 diagonal. Pushed pawns leave holes behind them.'],
+    ['If White offers a bishop trade', 'Take it: in the Caro-Kann structure, your light bishop is the one that can turn bad.'],
+    ['If e4 is defended by a knight', 'Take on e4: ...dxe4 gives you a free hand to develop and a sound position.'],
+    ['If White plays slowly', 'Take the centre yourself with ...d5 and ...e5.'],
+  ];
+
+  // Slav decision tree: White's choice, then your reply
+  const SL = '1.d4 d5 2.c4 c6';
+  SLAV.tree = { q: 'You answer 1.d4 with 1...d5. What does White play next?', opts: [
+    opt('2.c4, the Queen\'s Gambit', '1.d4 d5 2.c4', 'c6', 'The Slav: d5 is defended and your c8 bishop stays free.', 'main', { q: 'White\'s third move?', opts: [
+      opt('3.Nf3 (main line)', SL + ' 3.Nf3', 'Nf6', 'Develop and watch e4.', 'main', { q: 'White\'s fourth move?', opts: [
+        opt('4.Nc3', SL + ' 3.Nf3 Nf6 4.Nc3', 'dxc4', 'Take the pawn: White wins it back, but you gain time.', 'main', { q: 'How does White go after c4?', opts: [
+          opt('5.a4, stopping ...b5', SL + ' 3.Nf3 Nf6 4.Nc3 dxc4 5.a4', 'Bf5', 'Your bishop comes out: the point of the Slav.', 'main', { q: 'White plays 6.e3. Now?', opts: [
+            opt('6.e3', SL + ' 3.Nf3 Nf6 4.Nc3 dxc4 5.a4 Bf5 6.e3', 'e6', 'Now ...e6 is fine, with the bishop already out.', 'main'),
+          ] }),
+          opt('5.e4, grabbing the centre', SL + ' 3.Nf3 Nf6 4.Nc3 dxc4 5.e4', 'b5', 'Hold on to c4 while White builds a centre.', 'main-e4'),
+          opt('5.e3, without a4', SL + ' 3.Nf3 Nf6 4.Nc3 dxc4 5.e3', 'b5', 'White hasn\'t stopped ...b5: keep the pawn.', 'main-e3'),
+        ] }),
+        opt('4.e3, quiet', SL + ' 3.Nf3 Nf6 4.e3', 'Bf5', 'Your bishop gets out before ...e6.', 'e3', { q: 'White plays 5.Nc3. Now?', opts: [
+          opt('5.Nc3', SL + ' 3.Nf3 Nf6 4.e3 Bf5 5.Nc3', 'e6', 'Solid.', 'e3', { q: 'White\'s sixth move?', opts: [
+            opt('6.Nh4, chasing the bishop', SL + ' 3.Nf3 Nf6 4.e3 Bf5 5.Nc3 e6 6.Nh4', 'Bg6', 'Keep the bishop: if Nxg6, hxg6 opens your h-file.', 'e3'),
+            opt('6.Qb3, hitting b7', SL + ' 3.Nf3 Nf6 4.e3 Bf5 5.Nc3 e6 6.Qb3', 'Qb6', 'Meet the queen with yours.', 'e3-nc3-qb3'),
+          ] }),
+        ] }),
+        opt('4.Qc2', SL + ' 3.Nf3 Nf6 4.Qc2', 'dxc4', 'Take anyway: the queen has to spend another move.', 'qc2', { q: 'White takes back. Now?', opts: [
+          opt('5.Qxc4', SL + ' 3.Nf3 Nf6 4.Qc2 dxc4 5.Qxc4', 'Bf5', 'Now the bishop comes out, with ideas against c2.', 'qc2'),
+        ] }),
+      ] }),
+      opt('3.Nc3', SL + ' 3.Nc3', 'Nf6', 'Develop as usual.', 'nc3', { q: 'White\'s fourth move?', opts: [
+        opt('4.e3', SL + ' 3.Nc3 Nf6 4.e3', 'e6', 'Here ...Bf5 would leave b7 weak after Qb3: go for a Semi-Slav setup.', 'nc3-e3', { q: 'White plays 5.Nf3. Now?', opts: [
+          opt('5.Nf3', SL + ' 3.Nc3 Nf6 4.e3 e6 5.Nf3', 'Nbd7', 'Prepare ...dxc4 and ...b5, or ...e5.', 'meran'),
+        ] }),
+        opt('4.Nf3', SL + ' 3.Nc3 Nf6 4.Nf3', 'dxc4', 'Back to the main line.', 'nc3'),
+      ] }),
+      opt('3.cxd5, the Exchange', SL + ' 3.cxd5', 'cxd5', 'Recapture: a symmetrical, solid position.', 'exch', { q: 'White plays 4.Nc3. Now?', opts: [
+        opt('4.Nc3', SL + ' 3.cxd5 cxd5 4.Nc3', 'Nf6', 'Development.', 'exch', { q: 'White plays 5.Bf4. Now?', opts: [
+          opt('5.Bf4', SL + ' 3.cxd5 cxd5 4.Nc3 Nf6 5.Bf4', 'Nc6', 'Develop and watch d4.', 'exch', { q: 'White plays 6.e3. Now?', opts: [
+            opt('6.e3', SL + ' 3.cxd5 cxd5 4.Nc3 Nf6 5.Bf4 Nc6 6.e3', 'Bf5', 'Copy White\'s best piece: a comfortable, equal game.', 'exch'),
+          ] }),
+        ] }),
+      ] }),
+    ] }),
+    opt('2.Bf4, the London', '1.d4 d5 2.Bf4', 'Nf6', 'Development.', 'london', { q: 'White plays 3.e3. Now?', opts: [
+      opt('3.e3', '1.d4 d5 2.Bf4 Nf6 3.e3', 'c5', 'Hit d4 at once: no need for ...c6 when White hasn\'t played c4.', 'london', { q: 'White supports d4 with 4.c3. Now?', opts: [
+        opt('4.c3', '1.d4 d5 2.Bf4 Nf6 3.e3 c5 4.c3', 'Nc6', 'More pressure on d4.', 'london', { q: 'White plays 5.Nd2. Now?', opts: [
+          opt('5.Nd2', '1.d4 d5 2.Bf4 Nf6 3.e3 c5 4.c3 Nc6 5.Nd2', 'Bf5', 'Copy White\'s London bishop. Next ...e6, ...Bd6 and castle.', 'london'),
+        ] }),
+      ] }),
+    ] }),
+    opt('2.Nf3, delaying c4', '1.d4 d5 2.Nf3', 'Nf6', 'Develop and wait for White to decide.', 'nf3'),
+    opt('2.e3, the Colle', '1.d4 d5 2.e3', 'Nf6', 'Develop and keep your options open.', 'colle', { q: 'White plays 3.Bd3. Now?', opts: [
+      opt('3.Bd3', '1.d4 d5 2.e3 Nf6 3.Bd3', 'c5', 'Hit the centre.', 'colle'),
+    ] }),
+  ] };
+  SLAV.rules = [
+    ['Bishop out before ...e6', 'Against c4 and Nf3, ...Bf5 (or ...Bg4) comes first, then ...e6. Then your pawns and bishop work together.'],
+    ['If White plays e3 and Nc3 early', 'Skip ...Bf5: Qb3 would hit b7. Go for the Semi-Slav with ...e6 and ...Nbd7.'],
+    ['If White leaves c4 loose', 'Take it with ...dxc4 and, if White hasn\'t played a4, hold it with ...b5.'],
+    ['If Nh4 hits your bishop', 'Keep it on g6 and take back hxg6 if it is taken: the h-file opens for your rook.'],
+    ['If White skips c4 (London, Colle)', 'No need for ...c6: hit d4 with ...c5 and ...Nc6, and copy White\'s bishop with ...Bf5.'],
+    ['If White plays Qb3', 'Meet it with ...Qb6 or ...Qc7; a queen trade on b6 is fine for you.'],
+  ];
+
+  // Beat the London decision tree: White's choice, then your reply
+  const VL = '1.d4 d5 2.Bf4 c5 3.e3 Nc6', VM = VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2 Bf5';
+  VSLONDON.tree = { q: 'You answer 1.d4 with 1...d5. What does White play next?', opts: [
+    opt('2.Bf4, the London', '1.d4 d5 2.Bf4', 'c5', 'Hit d4 before White\'s pyramid (e3 and c3) is ready.', 'main', { q: 'White\'s third move?', opts: [
+      opt('3.e3 (most common)', '1.d4 d5 2.Bf4 c5 3.e3', 'Nc6', 'More pressure on d4.', 'main', { q: 'White\'s fourth move?', opts: [
+        opt('4.Nf3', VL + ' 4.Nf3', 'Nf6', 'Develop and keep ...Qb6 ready.', 'main', { q: 'White\'s fifth move?', opts: [
+          opt('5.c3, the pyramid', VL + ' 4.Nf3 Nf6 5.c3', 'Qb6', 'The key move: b2 has lost its guard.', 'main', { q: 'How does White deal with the threat to b2?', opts: [
+            opt('6.Qb3, offering a trade', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qb3', 'c4', 'Kick the queen away and take queenside space.', 'main', { q: 'Where does the queen go?', opts: [
+              opt('7.Qc2', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qc2', 'Bf5', 'Hit the queen again. Qxf5 would drop b2 and the rook.', 'main', { q: 'The queen has to move again. Where?', opts: [
+                opt('8.Qc1, guarding b2', VM + ' 8.Qc1', 'e6', 'Now ...e6, with the bishop outside. ...Nh5 comes next.', 'main', { q: 'White plays 9.Nbd2 and you chase the bishop with ...Nh5. Where does it go?', opts: [
+                  opt('10.Be5', VM + ' 8.Qc1 e6 9.Nbd2 Nh5 10.Be5', 'f6', 'Chase it again: it can\'t stay in the centre.', 'main'),
+                  opt('10.Bg5', VM + ' 8.Qc1 e6 9.Nbd2 Nh5 10.Bg5', 'f6', 'Hit it again: ...g5 and ...Nxg3 follow.', 'main-bg5'),
+                  opt('10.Be2, leaving it', VM + ' 8.Qc1 e6 9.Nbd2 Nh5 10.Be2', 'Nxf4', 'Take the bishop: the pair is yours and White\'s pawns are doubled.', 'main-be2'),
+                ] }),
+                opt('8.Qd1?! (b2 hangs)', VM + ' 8.Qd1', 'Qxb2', 'Take the pawn: your queen is safe there.', 'main-8qd1'),
+                opt('8.Qxf5?? grabbing the bishop', VM + ' 8.Qxf5', 'Qxb2', 'The rook and knight are hit: White loses more than the bishop.', 'trap-qxf5'),
+              ] }),
+              opt('7.Qxb6, trading', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qxb6', 'axb6', 'Take toward the centre: the a-file opens for your rook.', 'qtrade'),
+              opt('7.Qd1?! (b2 hangs)', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qb3 c4 7.Qd1', 'Qxb2', 'Take the free pawn.', '7qd1'),
+            ] }),
+            opt('6.Qc2', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qc2', 'Nh5', 'b2 is guarded, so chase the London bishop.', '6qc2'),
+            opt('6.Qc1', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Qc1', 'Nh5', 'b2 is guarded, so chase the London bishop.', '6qc1'),
+            opt('6.b3', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.b3', 'Bg4', 'b3 loosened c3: pin the knight and press d4.', '6b3'),
+            opt('6.Nbd2?! (b2 hangs)', VL + ' 4.Nf3 Nf6 5.c3 Qb6 6.Nbd2', 'Qxb2', 'Take it: you are a pawn up.', '6nbd2'),
+          ] }),
+          opt('5.Nbd2', VL + ' 4.Nf3 Nf6 5.Nbd2', 'Qb6', 'The usual hit on b2.', '5nbd2'),
+          opt('5.Bd3', VL + ' 4.Nf3 Nf6 5.Bd3', 'Bg4', 'Pin the knight before ...e6.', '5bd3'),
+          opt('5.dxc5', VL + ' 4.Nf3 Nf6 5.dxc5', 'e6', 'Open the bishop: c5 is won back next.', '5dxc5'),
+          opt('5.Bb5', VL + ' 4.Nf3 Nf6 5.Bb5', 'Qa5+', 'A check that also hits the b5 bishop.', '5bb5'),
+          opt('5.c4', VL + ' 4.Nf3 Nf6 5.c4', 'Bg4', 'Pin the knight that defends d4.', '5c4'),
+        ] }),
+        opt('4.c3', VL + ' 4.c3', 'Qb6', 'Hit b2 before the knight reaches f3.', '4c3', { q: 'How does White guard b2?', opts: [
+          opt('5.Qb3', VL + ' 4.c3 Qb6 5.Qb3', 'c4', 'Kick the queen off b3.', '4c3', { q: 'Where does the queen go?', opts: [
+            opt('6.Qc2', VL + ' 4.c3 Qb6 5.Qb3 c4 6.Qc2', 'e5', 'Strike in the centre while White\'s knight is on g1.', '4c3'),
+            opt('6.Qxb6', VL + ' 4.c3 Qb6 5.Qb3 c4 6.Qxb6', 'axb6', 'Take toward the centre.', '4c3-qxb6'),
+            opt('6.Qd1?! (b2 hangs)', VL + ' 4.c3 Qb6 5.Qb3 c4 6.Qd1', 'Qxb2', 'Take the pawn.', '4c3-qd1'),
+          ] }),
+          opt('5.Nd2?! (b2 hangs)', VL + ' 4.c3 Qb6 5.Nd2', 'Qxb2', 'Take it: b2 has no defender.', '4c3-nd2'),
+        ] }),
+        opt('4.Nd2', VL + ' 4.Nd2', 'cxd4', 'Exchange: after exd4 the pawn on d4 can be won.', '4nd2'),
+        opt('4.Nc3', VL + ' 4.Nc3', 'a6', 'Keep White\'s pieces off b5.', '4nc3'),
+        opt('4.dxc5', VL + ' 4.dxc5', 'e5', 'Take the centre with a hit on the bishop.', '4dxc5'),
+        opt('4.Bd3', VL + ' 4.Bd3', 'cxd4', 'Exchange: the bishop on d3 blocks the queen from guarding d4.', '4bd3'),
+      ] }),
+      opt('3.dxc5', '1.d4 d5 2.Bf4 c5 3.dxc5', 'e6', 'Open the bishop to take back on c5.', '3dxc5-nf3', { q: 'White\'s fourth move?', opts: [
+        opt('4.b4?, holding c5', '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.b4', 'Qf6', 'Hit the bishop and the rook on a1 at once.', 'trap-b4'),
+        opt('4.e4', '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.e4', 'Nc6', 'Develop; no need to take on e4.', '3dxc5-e4'),
+        opt('4.Nf3', '1.d4 d5 2.Bf4 c5 3.dxc5 e6 4.Nf3', 'Nf6', 'Develop. ...Bxc5 follows.', '3dxc5-nf3'),
+      ] }),
+      opt('3.c3', '1.d4 d5 2.Bf4 c5 3.c3', 'Nc6', 'Develop and press d4.', '3c3'),
+      opt('3.Nc3', '1.d4 d5 2.Bf4 c5 3.Nc3', 'Nf6', 'Develop.', '3nc3'),
+      opt('3.e4', '1.d4 d5 2.Bf4 c5 3.e4', 'dxe4', 'Take the pawn.', '3e4'),
+      opt('3.c4', '1.d4 d5 2.Bf4 c5 3.c4', 'cxd4', 'Take: White\'s centre is gone.', '3c4'),
+    ] }),
+    opt('2.Nf3', '1.d4 d5 2.Nf3', 'Nf6', 'Develop and wait for White to show the plan.', '2nf3', { q: 'White\'s third move?', opts: [
+      opt('3.Bf4, the London', '1.d4 d5 2.Nf3 Nf6 3.Bf4', 'c5', 'Same idea: hit d4 before c3.', '2nf3'),
+      opt('3.e3, the Colle', '1.d4 d5 2.Nf3 Nf6 3.e3', 'e6', 'Solid against the Colle.', '2nf3-e3'),
+    ] }),
+    opt('2.Nc3', '1.d4 d5 2.Nc3', 'Nf6', 'Develop.', 'jobava', { q: 'White\'s third move?', opts: [
+      opt('3.Bf4, the Jobava London', '1.d4 d5 2.Nc3 Nf6 3.Bf4', 'Bf5', 'Your bishop comes out, mirroring White\'s.', 'jobava'),
+      opt('3.Bg5, the Veresov', '1.d4 d5 2.Nc3 Nf6 3.Bg5', 'h6', 'Ask the bishop.', 'veresov'),
+    ] }),
+    opt('2.c4, the Queen\'s Gambit', '1.d4 d5 2.c4', 'c6', 'Answer with the Slav (see the Slav course).', '2c4'),
+    opt('2.e3', '1.d4 d5 2.e3', 'Nf6', 'Develop.', '2e3'),
+    opt('2.Bg5', '1.d4 d5 2.Bg5', 'c5', 'Hit d4 at once.', '2bg5'),
+    opt('2.e4, the Blackmar-Diemer', '1.d4 d5 2.e4', 'dxe4', 'Take the gambit pawn.', '2e4'),
+  ] };
+  VSLONDON.rules = [
+    ['Against the London bishop: ...c5 first', 'Hit d4 on move 2, before c3 and e3 are in place.'],
+    ['If b2 is unguarded', '...Qb6 hits it. If White ignores it (Nbd2, Qd1), take the pawn: your queen is not in danger.'],
+    ['If White guards b2', 'Go after the f4 bishop with ...Nh5. Taking it gives you the bishop pair.'],
+    ['If the queen comes to b3', 'Kick it with ...c4: queenside space, and White\'s bishop can\'t use d3.'],
+    ['If the bishop sits on e5', 'Chase it with ...f6. The London bishop has few safe squares.'],
+    ['If White plays c4', 'It is a Queen\'s Gambit: play the Slav with ...c6.'],
+  ];
+
+  const LIST = [LONDON, CARO, SLAV, VSLONDON];
 
   const posKey = fen => fen.split(' ').slice(0, 3).join(' ');
   const noteKey = (ply, san) => Math.floor(ply / 2) + 1 + (ply % 2 ? '...' : '.') + san;
