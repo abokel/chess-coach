@@ -35,6 +35,50 @@ def sprite():
     return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' + body + "</defs></svg>"
 
 
+PIECESETS = (("merida", "Merida"), ("chessnut", "Chessnut"), ("celtic", "Celtic"), ("spatial", "Spatial"), ("mpchess", "MPChess"))
+
+
+def piecesets():
+    """Extra piece sets (vendor/piecesets/<set>/wK.svg ...) as a JS object literal:
+    {set: {name, p: {wk: [viewBox, inner markup], ...}}}. Ids are prefixed per set and piece so they never clash."""
+    out = {}
+    for key, name in PIECESETS:
+        pcs = {}
+        for c in "wb":
+            for t in "KQRBNP":
+                sv = read(VENDOR, "piecesets", key, c + t + ".svg")
+                sv = re.sub(r"<\?xml.*?\?>|<!--.*?-->|<metadata.*?</metadata>|<title>.*?</title>|<sodipodi:namedview.*?(/>|</sodipodi:namedview>)", "", sv, flags=re.S)
+                m = re.search(r"<svg\b([^>]*)>(.*)</svg>", sv, flags=re.S)
+                vb = re.search(r'viewBox="([^"]*)"', m.group(1))
+                if vb:
+                    box = vb.group(1)
+                else:
+                    num = lambda a: re.search(a + r'="([\d.]+)', m.group(1)).group(1)
+                    box = "0 0 %s %s" % (num("width"), num("height"))
+                inner = m.group(2)
+                # <style> class rules would apply to the whole page: inline them on the elements instead
+                rules = {}
+                for css in re.findall(r"<style[^>]*>(.*?)</style>", inner, flags=re.S):
+                    for sel, decl in re.findall(r"\.([\w-]+)\s*\{([^}]*)\}", css):
+                        rules[sel] = decl.strip().rstrip(";")
+                inner = re.sub(r"<style[^>]*>.*?</style>", "", inner, flags=re.S)
+                def inline(g):
+                    st = ";".join(rules[c] for c in g.group(1).split() if c in rules)
+                    return ' style="%s"' % st if st else ""
+                inner = re.sub(r'\sclass="([^"]*)"', inline, inner)
+                # an element with both a style from a class and its own: merge into one attribute
+                inner = re.sub(r'style="([^"]*)"((?:\s+[\w:-]+="[^"]*")*?)\s+style="([^"]*)"', r'\2 style="\1;\3"', inner)
+                inner = re.sub(r'\s(?:inkscape|sodipodi):[\w-]+="[^"]*"', "", inner)
+                pre = "%s-%s%s-" % (key, c, t.lower())
+                inner = re.sub(r'\bid="([^"]+)"', lambda g: 'id="%s%s"' % (pre, g.group(1)), inner)
+                inner = re.sub(r'url\(#([^)]+)\)', lambda g: "url(#%s%s)" % (pre, g.group(1)), inner)
+                inner = re.sub(r'((?:xlink:)?href)="#([^"]+)"', lambda g: '%s="#%s%s"' % (g.group(1), pre, g.group(2)), inner)
+                inner = re.sub(r">\s+<", "><", inner).strip()
+                pcs[c + t.lower()] = [box, inner]
+        out[key] = {"name": name, "p": pcs}
+    return json.dumps(out, separators=(",", ":")).replace("</", "<\\/")
+
+
 def chessjs():
     """vendor/chess.js is the ESM build; expose it as window.Chess for the page."""
     cj = read(VENDOR, "chess.js").replace("//# sourceMappingURL=chess.js.map", "")
@@ -54,7 +98,8 @@ def build_page():
     for key, name in (("CORE", "core.js"), ("DRIVER", "driver.js"), ("GAME", "game.js"), ("PROFILE", "profile.js"), ("COURSES", "courses.js")):
         html = html.replace("/*%s*/" % key, plain(name))
     html = html.replace("/*CHESSJS*/", chessjs())
-    left = re.findall(r"/\*(CORE|DRIVER|GAME|PROFILE|COURSES|CHESSJS)\*/|<!--SPRITE-->", html)
+    html = html.replace("/*PIECESETS*/", piecesets())
+    left = re.findall(r"/\*(CORE|DRIVER|GAME|PROFILE|COURSES|CHESSJS|PIECESETS)\*/|<!--SPRITE-->", html)
     assert not left, "unreplaced placeholders: %s" % left
     return html
 

@@ -35,12 +35,14 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .tabs button{flex:none;border:0;background:none;color:#c9d8b8;font-weight:600;padding:12px 16px;min-height:44px;border-bottom:3px solid transparent}
 .tabs button[aria-selected=true]{color:#fff;border-bottom-color:#9ad05f}
 @media(max-width:480px){.tabs .in{gap:0}.tabs button{padding:12px 10px}}
+.tabs .lookbtn{margin-left:auto;font-weight:500;color:#c9d8b8}.tabs .lookbtn:hover{color:#fff}
 </style>
 <nav class="tabs" role="tablist"><div class="in">
   <button role="tab" id="t-review" aria-selected="true">Review a game</button>
   <button role="tab" id="t-report" aria-selected="false">Playing report</button>
   <button role="tab" id="t-learn" aria-selected="false">Learn</button>
   <button role="tab" id="t-analysis" aria-selected="false">Analysis</button>
+  <button id="lookbtn" class="lookbtn" title="Board colours, pieces and sounds">⚙ Board &amp; sounds</button>
 </div></nav>
 <style>
 .updbar{background:light-dark(#fff4d6,#3d3315);border-bottom:1px solid light-dark(#ecd9a0,#5a4a1d);padding:10px 16px}
@@ -547,6 +549,17 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lmoves button.fut{color:var(--mute)}
 .lmoves .n{color:var(--mute);padding-left:4px}
 .lancard{max-width:760px;margin:0 auto}
+.lookcard{max-width:900px;margin:0 auto}
+.lookgrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:700px){.lookgrid{grid-template-columns:minmax(0,1fr)}.lookboard{max-width:320px}}
+.lookgrid h3{margin:4px 0 8px;font-size:16px}.lookgrid h3:not(:first-child){margin-top:16px}
+.lookopts{display:flex;flex-wrap:wrap;gap:8px}
+.lookopts button{display:grid;justify-items:center;gap:4px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer;min-width:74px}
+.lookopts button[aria-pressed=true]{border-color:var(--acc)}
+.lookopts .sw{display:grid;grid-template:1fr 1fr/1fr 1fr;width:40px;height:40px;border-radius:4px;overflow:hidden}
+.lookopts .pv{display:flex}.lookopts .pv svg{width:30px;height:30px}
+.lvol{display:inline-flex;align-items:center;gap:6px}
+#looktest .btn{min-height:34px;padding:4px 10px;font-size:13px;font-weight:500}
 .lanqr{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start;margin:6px 0 12px}
 @media(max-width:600px){.lanqr{grid-template-columns:minmax(0,1fr)}.lanqr img{justify-self:center}}
 .lanqr img{border-radius:8px;background:#fff;width:220px;height:220px}
@@ -831,6 +844,19 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
   <div class="card lancard"><div class="phead"><h2>Use Chess Coach on your phone</h2><button class="btn" id="lanclose">Close</button></div><div id="lanbody"></div></div>
 </section>
 
+<section id="lookov" class="playov" hidden aria-label="Board and sounds">
+  <div class="card lookcard"><div class="phead"><h2>Board and sounds</h2><button class="btn" id="lookclose">Close</button></div>
+    <div class="lookgrid"><div class="board lookboard" id="lookboard"></div><div>
+      <h3>Board</h3><div class="lookopts" id="lookboards"></div>
+      <h3>Pieces</h3><div class="lookopts" id="lookpieces"></div>
+      <h3>Sounds</h3>
+      <div class="row"><label class="small"><input type="checkbox" id="looksnd"> Play sounds</label><label class="small lvol">Volume <input type="range" id="lookvol" min="0" max="1" step="0.05"></label></div>
+      <div class="row" id="looktest"></div>
+      <p class="small">The sounds are made by the page itself; the piece sets are free-licensed (see vendor/piecesets).</p>
+    </div></div>
+  </div>
+</section>
+
 <footer class="appfoot" id="appfoot" hidden><span id="appver"></span><span>Saved data: <code id="appdata"></code></span><button class="btn" id="updcheck" hidden>Check for updates</button><button class="btn" id="lanbtn" hidden>📱 Phone access</button><label class="btn" style="display:inline-flex;align-items:center">Install an update from a .zip<input type="file" id="updfile" accept=".zip,application/zip" hidden></label></footer>
 
 <!--SPRITE-->
@@ -874,6 +900,79 @@ const CL = {
   blunder: { s: '??', c: '#d8352a', n: 'Blunder', t: 'is a blunder' },
 };
 const dot = cls => `<span class="dot" style="background:${CL[cls].c}" title="${CL[cls].n}">${CL[cls].s}</span>`;
+
+// ---------- board look and sounds ----------
+// Board colours (light, dark squares) and piece sets. The default pieces are the sprite's (Cburnett); another
+// set replaces the content of each sprite symbol (#wk ...), so every board on the page follows without redrawing.
+const PIECESETS = /*PIECESETS*/;
+const THEMES = [['green', 'Green', '#ebecd0', '#779556'], ['brown', 'Brown', '#f0d9b5', '#b58863'], ['blue', 'Blue', '#dee3e6', '#8ca2ad'],
+  ['ocean', 'Ocean', '#d4e4ee', '#5b86a8'], ['purple', 'Purple', '#e9e1f1', '#8c6eb0'], ['slate', 'Slate', '#e3e5e8', '#7f8896'],
+  ['walnut', 'Walnut', '#eccfa4', '#9a6a43'], ['coral', 'Coral', '#f4e6d4', '#c9785f'], ['night', 'Night', '#a9b3c0', '#46536a']];
+const LOOK = { board: 'green', pieces: 'cburnett', sound: true, vol: 0.7 };
+const SPRITE0 = {};
+function applyLook() {
+  const t = THEMES.find(x => x[0] === LOOK.board) || THEMES[0], root = document.documentElement.style;
+  root.setProperty('--lt', t[2]); root.setProperty('--dk', t[3]);
+  const set = PIECESETS[LOOK.pieces];
+  for (const c of 'wb') for (const k of 'kqrbnp') {
+    const g = document.getElementById(c + k); if (!g) continue;
+    if (!(c + k in SPRITE0)) SPRITE0[c + k] = g.innerHTML;
+    g.innerHTML = set ? `<svg viewBox="${set.p[c + k][0]}" width="40" height="40">${set.p[c + k][1]}</svg>` : SPRITE0[c + k];
+  }
+}
+// Sounds, made with Web Audio (no sound files): a wooden knock for a move, a sharper double knock for a capture,
+// two knocks for castling, a knock and a tone for check, a rising run for promotion, chimes for start and end.
+let AC = null, NOISE = null;
+function audio() {
+  if (!AC) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; AC = new A(); }
+  if (AC.state === 'suspended') AC.resume();
+  return AC;
+}
+function knock(ac, out, t, { f = 900, q = 1.2, body = 150, dur = .07, g = 1 } = {}) {
+  if (!NOISE) { NOISE = ac.createBuffer(1, Math.round(ac.sampleRate * .25), ac.sampleRate); const d = NOISE.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); }
+  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = NOISE; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+  ng.gain.setValueAtTime(.9 * g, t); ng.gain.exponentialRampToValueAtTime(.001, t + dur);
+  n.connect(bp).connect(ng).connect(out); n.start(t); n.stop(t + dur + .02);
+  const o = ac.createOscillator(), og = ac.createGain();
+  o.frequency.setValueAtTime(body * 1.6, t); o.frequency.exponentialRampToValueAtTime(body, t + dur);
+  og.gain.setValueAtTime(.6 * g, t); og.gain.exponentialRampToValueAtTime(.001, t + dur * 1.4);
+  o.connect(og).connect(out); o.start(t); o.stop(t + dur * 1.5);
+}
+function tone(ac, out, t, f, dur, g = .2, type = 'sine') {
+  const o = ac.createOscillator(), og = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(g, t + .01); og.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(og).connect(out); o.start(t); o.stop(t + dur + .02);
+}
+const SOUNDS = {
+  move: (ac, o, t) => knock(ac, o, t),
+  capture: (ac, o, t) => { knock(ac, o, t, { f: 1800, q: .8, body: 120, dur: .09, g: 1.2 }); knock(ac, o, t + .035, { f: 700, body: 90, dur: .08, g: .8 }); },
+  castle: (ac, o, t) => { knock(ac, o, t); knock(ac, o, t + .11, { f: 1050 }); },
+  check: (ac, o, t) => { knock(ac, o, t); tone(ac, o, t + .02, 880, .2, .16, 'triangle'); },
+  promote: (ac, o, t) => { knock(ac, o, t); [660, 880, 1175].forEach((f, k) => tone(ac, o, t + .05 + k * .07, f, .22, .13, 'triangle')); },
+  start: (ac, o, t) => { tone(ac, o, t, 523, .3, .16); tone(ac, o, t + .12, 784, .45, .16); },
+  end: (ac, o, t) => [784, 659, 523].forEach((f, k) => tone(ac, o, t + k * .13, f, .5, .15)),
+  correct: (ac, o, t) => { tone(ac, o, t, 880, .2, .14, 'triangle'); tone(ac, o, t + .09, 1319, .35, .14, 'triangle'); },
+  wrong: (ac, o, t) => { tone(ac, o, t, 220, .14, .12, 'triangle'); tone(ac, o, t + .12, 165, .22, .12, 'triangle'); },
+};
+const SOUND_NAME = { move: 'Move', capture: 'Capture', castle: 'Castle', check: 'Check', promote: 'Promotion', start: 'Game start', end: 'Game end', correct: 'Correct', wrong: 'Wrong' };
+function sfx(name) {
+  if (!LOOK.sound || !LOOK.vol || !SOUNDS[name]) return;
+  try { const ac = audio(); if (!ac) return; const g = ac.createGain(); g.gain.value = LOOK.vol; g.connect(ac.destination); SOUNDS[name](ac, g, ac.currentTime + .01); } catch {}
+}
+const sanSound = san => !san ? 'move' : /[+#]/.test(san) ? 'check' : /=/.test(san) ? 'promote' : /^O-O/.test(san) ? 'castle' : /x/.test(san) ? 'capture' : 'move';
+const sfxSan = san => sfx(sanSound(san));
+function renderLook() {
+  $('lookboard').innerHTML = boardHtml({ fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', hl: ['d2', 'd3'] }, false);
+  $('lookboards').innerHTML = THEMES.map(([k, n, lt, dk]) => `<button data-lb="${k}" aria-pressed="${LOOK.board === k}"><span class="sw"><i style="background:${lt}"></i><i style="background:${dk}"></i><i style="background:${dk}"></i><i style="background:${lt}"></i></span>${n}</button>`).join('');
+  const pv = set => ['wn', 'bk'].map(k => set ? `<svg viewBox="${set.p[k][0]}">${set.p[k][1]}</svg>` : `<svg viewBox="0 0 40 40">${SPRITE0[k] || ''}</svg>`).join('');
+  $('lookpieces').innerHTML = [['cburnett', 'Classic', null], ...Object.entries(PIECESETS).map(([k, v]) => [k, v.name, v])]
+    .map(([k, n, set]) => `<button data-lp="${k}" aria-pressed="${LOOK.pieces === k}"><span class="pv">${pv(set)}</span>${n}</button>`).join('');
+  $('looksnd').checked = LOOK.sound; $('lookvol').value = LOOK.vol; $('lookvol').disabled = !LOOK.sound;
+  $('looktest').innerHTML = Object.keys(SOUNDS).map(k => `<button class="btn" data-ls="${k}" ${LOOK.sound ? '' : 'disabled'}>▶ ${SOUND_NAME[k]}</button>`).join('');
+}
+const lookSave = () => Store.put('meta', 'look', { ...LOOK }).catch(() => {});
 
 const S = { game: null, pos: [], res: [], ply: 0, flip: false, best: true, run: 0, busy: false, meta: null };
 let PICK = null; // game chosen from "Your games"
@@ -1240,7 +1339,9 @@ function render() {
 function go(p) {
   if (!S.game) return;
   S.view = null;
+  const old = S.ply;
   S.ply = Math.max(0, Math.min(S.game.moves.length, p));
+  if (S.ply > old) sfxSan(S.game.moves[S.ply - 1].san); else if (S.ply < old) sfx('move');
   render();
 }
 // "Better move" view for move i: k = null shows both arrows, k = 0..n steps through the engine's line.
@@ -2882,6 +2983,7 @@ async function tryMove(from, to) {
   let m; try { m = b.move({ from, to, promotion: 'q' }); } catch { renderTBoard(); return; }
   const uci = m.from + m.to + (m.promotion || ''), P = A.P, c = A.color, key = A.pz.key;
   A.cur = b.fen(); A.hl = [m.from, m.to]; A.arrows = []; A.state = 'checking';
+  sfxSan(m.san);
   renderTBoard(); renderTButtons();
   const bestSan = (pvSan(A.fen, [P.best.uci], 1)[0] || {}).san || P.best.uci;
   let ok = false, top = false, loss = null, cls = null;
@@ -2902,14 +3004,14 @@ async function tryMove(from, to) {
     if (ev) { loss = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100); ok = loss < 2.5; cls = ok ? null : Core.pointLossClass(P.ev, ev, c); }
   }
   if (ok) {
-    A.state = 'done'; markDone(true);
+    A.state = 'done'; markDone(true); setTimeout(() => sfx('correct'), 150);
     if (!top) A.arrows = [{ uci: P.best.uci, color: GREEN }];
     const line = lineText(A.fen, P.best.pv, 8);
     $('tfb').innerHTML = top
       ? `<span class="ok">Correct!</span> ${esc(m.san)} is the engine's top move${A.tries ? ` (on try ${A.tries + 1})` : ''}.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}`
       : `<span class="ok">Good move.</span> ${esc(m.san)} keeps your advantage too. The engine's first choice was ${esc(bestSan)} (green arrow).`;
   } else {
-    A.tries++;
+    A.tries++; setTimeout(() => sfx('wrong'), 150);
     $('tfb').innerHTML = cls
       ? `<span class="no">Not quite.</span> ${esc(m.san)} would be ${aOrAn(CL[cls].n.toLowerCase())} (−${loss.toFixed(0)}% win chance). Try again${A.tries >= 2 && !A.hint ? ', or take a hint' : ''}.`
       : `<span class="no">Not the move.</span> ${esc(m.san)} isn't what the engine found. Try again, or show the answer.`;
@@ -3123,7 +3225,7 @@ const LEVELS = [
   { n: 'Master', d: 14, rnd: 0, p2: 0 },
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
-const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map() };
+const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
 window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o);
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
@@ -3131,7 +3233,7 @@ const plDepth = d => APP ? d : Math.min(d, 14);
 async function openPlay(o) {
   if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
-    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map() });
+    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
   $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
   PL.level = o.goal ? LEVELS.length - 1 : PL.lvl;
   $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal;
@@ -3139,7 +3241,7 @@ async function openPlay(o) {
   $('pltitle').textContent = o.title || 'Play it out';
   $('plctx').textContent = o.ctx || `You play ${PL.me === 'w' ? 'White' : 'Black'}. Pick a strength, then make your move.`;
   $('play').hidden = false; document.body.style.overflow = 'hidden';
-  stopPreload();
+  stopPreload(); sfx('start');
   renderPlay();
   if (PL.b.turn() !== PL.me) plEngine();
 }
@@ -3163,7 +3265,7 @@ function renderPlay() {
   const badge = rt && rt.cls && !(last && myI < hist.length - 1 && last.to === hist[myI].to) ? { sq: hist[myI].to, cls: rt.cls } : null;
   $('plboard').innerHTML = boardHtml({ fen: b.fen(), hl: PL.hl.length ? PL.hl : last ? [last.from, last.to] : [], arrows: PL.arrows, sel: PL.sel, dots: PL.dots, badge }, PL.me === 'b');
   $('plrated').innerHTML = myI < 0 || !rt ? '' : rt.cls ? plRatedHtml(rt) : `<span class="sub">Rating ${esc(hist[myI].san)}…</span>`;
-  if (PL.rateOn && !PL.over && turn === PL.me) plAnalyze(b.fen()); // ready before you move
+  if (PL.rateOn && !PL.over && turn === PL.me) { plAnalyze(b.fen()); plPreload(b.fen()); } // ready before you move
   $('plwrap').classList.toggle('noev', !PL.evOn);
   if (PL.evOn) { paintEval(['plev', 'plevw', 'plevt', 'plevb'], PL.barEv, PL.me === 'b'); plEval(); }
   const g = PL.goal;
@@ -3221,22 +3323,81 @@ function plRatedHtml(rt) {
   return `${dot(rt.cls)}<span><b>${esc(rt.san)}</b> ${C.t}${rt.cls === 'brilliant' || rt.cls === 'great' ? '!' : '.'}`
     + (!good && rt.bestSan ? ` <span class="sub">Best was ${esc(rt.bestSan)}${rt.loss >= 1 ? ` (${Math.round(rt.loss)}% win chance lost)` : ''}.</span>` : '') + '</span>';
 }
+// Quick scores of every move you could play: while it is your turn, the position after each legal move is
+// searched at a low depth (the whole pool in the program, spare Web Workers in the browser), so a move's rating
+// shows the moment it is played. The depth-16 search of the new position then confirms or corrects it.
+// PL.pre: fen -> {evs: Map(uci -> ev), waits, done, need (the move played, still wanted after the position moved on)}
+function plPreload(fen) {
+  if (PL.pre.has(fen)) return;
+  const E = { evs: new Map(), waits: new Map(), done: false, need: null };
+  PL.pre.set(fen, E);
+  const gen = PL.gen, b = new Chess(fen), stm = b.turn() === 'w' ? 'b' : 'w', d = APP ? 12 : 9, todo = [];
+  for (const m of b.moves({ verbose: true })) {
+    if (m.promotion && m.promotion !== 'q') continue;
+    const u = m.from + m.to + (m.promotion || ''), c = new Chess(fen); c.move(m);
+    if (c.isCheckmate()) E.evs.set(u, { mate: 0, winner: m.color });
+    else if (c.isDraw()) E.evs.set(u, { draw: true, cp: 0 });
+    else todo.push(u);
+  }
+  const put = (u, ev) => { if (ev) E.evs.set(u, ev); const w = E.waits.get(u); if (w) { E.waits.delete(u); w.forEach(f => f(ev || null)); } };
+  const off = () => !PL.on || PL.gen !== gen || (PL.b.fen() !== fen && (!E.need || E.evs.has(E.need)));
+  (async () => {
+    try {
+      if (!todo.length) return;
+      if (APP) await httpStream('/api/evalset', { fen, lines: todo.map(u => [u]), depth: d }, todo.length, m => { const r = fromApi(m.r, stm); put(todo[m.i], r && r.ev); }, off);
+      else {
+        const engs = await getEngines(() => {}), spare = engs.slice(1, -1); // the first engine plays, the last one rates
+        let next = 0;
+        await Promise.all(spare.map(async eng => {
+          while (!off() && next < todo.length) { const u = todo[next++]; const r = await eng.evalPos(fen, [u], stm, d).catch(() => null); if (!off()) put(u, r && r.ev); }
+        }));
+      }
+    } catch {}
+    finally { E.done = true; E.waits.forEach((w, u) => put(u, null)); }
+  })();
+}
+// the quick score of a move: known, on its way, or null
+function plQuick(fen, uci) {
+  const E = PL.pre.get(fen);
+  if (!E) return Promise.resolve(null);
+  if (E.evs.has(uci)) return Promise.resolve(E.evs.get(uci));
+  if (E.done) return Promise.resolve(null);
+  E.need = uci;
+  return new Promise(res => { if (!E.waits.has(uci)) E.waits.set(uci, []); E.waits.get(uci).push(res); });
+}
 async function plRate(i) {
   const gen = PL.gen, hist = PL.b.history({ verbose: true }).slice(0, i + 1), mv = hist[i];
   if (!mv || !PL.rateOn) return;
   PL.rated.set(i, {});
-  const pos = await Promise.all([PL.start, ...hist.map(m => m.after)].map(plAnalyze));
-  const now = PL.b.history({ verbose: true })[i];
-  if (gen !== PL.gen || !PL.on || !now || now.after !== mv.after) return; // taken back or a new game
+  const uci = mv.from + mv.to + (mv.promotion || ''), fens = [PL.start, ...hist.map(m => m.after)];
+  const stale = () => { const now = PL.b.history({ verbose: true })[i]; return gen !== PL.gen || !PL.on || !now || now.after !== mv.after; };
+  const full = plAnalyze(fens[i + 1]), quick = plQuick(mv.before, uci);
+  const pos = await Promise.all(fens.slice(0, i + 1).map(plAnalyze));
+  if (stale()) return;
   if (pos.some(p => !p)) { PL.rated.delete(i); renderPlay(); return; }
-  const r = Core.classifyGame(hist, pos)[i], P = pos[i];
-  let bestSan = null;
-  if (P.best) try { const bb = new Chess(mv.before), u = P.best.uci; bestSan = bb.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }).san; } catch {}
-  PL.rated.set(i, { cls: r.cls, loss: r.loss, san: mv.san, bestSan: bestSan === mv.san ? null : bestSan });
-  renderPlay();
+  const P = pos[i];
+  const show = (after, quick) => {
+    const r = Core.classifyGame(hist, [...pos, after])[i];
+    let bestSan = null;
+    if (P.best) try { const bb = new Chess(mv.before), u = P.best.uci; bestSan = bb.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }).san; } catch {}
+    PL.rated.set(i, { cls: r.cls, loss: r.loss, san: mv.san, bestSan: bestSan === mv.san ? null : bestSan, quick });
+    renderPlay();
+  };
+  // first answer: the engine's own line when you played its first or second choice, else the quick score
+  const line = P.best && P.best.uci === uci ? P.best : P.second && P.second.uci === uci ? P.second : null;
+  const fast = line ? { ev: line.ev, best: null, second: null } : null;
+  const first = fast ? { r: fast } : await Promise.race([full.then(r => ({ r, full: true })), quick.then(ev => ev ? { r: { ev, best: null, second: null } } : full.then(r => ({ r, full: true })))]);
+  if (stale()) return;
+  if (!first.r) { PL.rated.delete(i); renderPlay(); return; }
+  show(first.r, !first.full);
+  if (first.full) return;
+  const r = await full;
+  if (stale() || !r) return;
+  show(r, false);
 }
 function plEnd(text, ok) {
   PL.over = { text, ok }; PL.thinking = false;
+  const gen = PL.gen; setTimeout(() => { if (PL.gen === gen) sfx('end'); }, 300);
   PL.msg = `<span class="${ok === false ? 'no' : ok ? 'ok' : ''}">${esc(text)}</span>` + (PL.goal && ok && (PL.undos || PL.hints) ? `<br><span class="sub">Solved with help (${PL.undos + PL.hints} hint${PL.undos + PL.hints === 1 ? '' : 's'} or take-back${PL.undos + PL.hints === 1 ? '' : 's'}). Try it again without any to master it.</span>` : '');
   if (PL.goal && PL.goal.onDone) PL.goal.onDone(!!ok, !(PL.undos || PL.hints));
   renderPlay();
@@ -3256,6 +3417,7 @@ function plMove(from, to) {
   const b = PL.b; let m;
   try { m = b.move({ from, to, promotion: 'q' }); } catch { renderPlay(); return; }
   PL.mine++; PL.arrows = []; PL.hl = []; PL.msg = '';
+  sfxSan(m.san);
   if (PL.rateOn) plRate(b.history().length - 1);
   if (plCheck(m)) return;
   const g = PL.goal;
@@ -3289,7 +3451,7 @@ async function plEngine(myMove) {
   if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
   if (gen !== PL.gen) return;
   const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
-  PL.thinking = false;
+  PL.thinking = false; sfxSan(m.san);
   if (plCheck(m)) return;
   renderPlay();
 }
@@ -3573,7 +3735,7 @@ function drillStep() {
   const p = L.plies[S.ply];
   if (!p.mine) {
     S.phase = 'auto';
-    S.timer = setTimeout(() => { if (LEARN.S !== S) return; S.ply++; S.phase = 'drill'; if (p.note) S.said += `<br><span class="sub">${esc(numSan(S.ply - 1, p.san))}: ${esc(p.note)}</span>`; $('lfb').innerHTML = S.said; drillStep(); renderLine(); }, S.ply ? 600 : 300);
+    S.timer = setTimeout(() => { if (LEARN.S !== S) return; S.ply++; S.phase = 'drill'; sfxSan(p.san); if (p.note) S.said += `<br><span class="sub">${esc(numSan(S.ply - 1, p.san))}: ${esc(p.note)}</span>`; $('lfb').innerHTML = S.said; drillStep(); renderLine(); }, S.ply ? 600 : 300);
     return;
   }
   S.phase = 'drill'; S.wrong = 0;
@@ -3585,13 +3747,13 @@ function tryLineMove(from, to) {
   let m; try { m = b.move({ from, to, promotion: 'q' }); } catch { renderLine(); return; }
   const uci = m.from + m.to + (m.promotion || '');
   if (uci === p.uci) {
-    S.ply++;
+    S.ply++; sfxSan(m.san);
     S.said = `<span class="ok">✓ ${esc(numSan(S.ply - 1, p.san))}</span> ${esc(p.note || '')}`;
     $('lfb').innerHTML = S.said;
     drillStep(); renderLine();
     return;
   }
-  S.errors++; S.wrong++;
+  S.errors++; S.wrong++; sfx('wrong');
   if (S.wrong === 1) { S.hl = [p.from]; $('lfb').innerHTML = `<span class="no">Not the course move.</span> ${esc(m.san)} isn't what the ${esc(LEARN.C.name)} plays here. Try again: the piece to move is highlighted.`; }
   else { S.hl = [p.from]; S.arrows = [{ uci: p.uci, color: GREEN }]; $('lfb').innerHTML = `<span class="no">The move is ${esc(p.san)}.</span> ${esc(p.note || '')} Play it to carry on.`; }
   renderLine();
@@ -3633,7 +3795,7 @@ $('lsess').addEventListener('click', e => {
   if (ply && S.phase === 'study') { S.ply = +ply.dataset.lply; renderLine(); return; }
   const v = e.target.closest('[data-lv]'); if (!v) return;
   const k = v.dataset.lv;
-  if (k === 'next') { S.ply = Math.min(S.L.plies.length, S.ply + 1); renderLine(); }
+  if (k === 'next') { if (S.ply < S.L.plies.length) sfxSan(S.L.plies[S.ply].san); S.ply = Math.min(S.L.plies.length, S.ply + 1); renderLine(); }
   else if (k === 'back') { S.ply = Math.max(0, S.ply - 1); renderLine(); }
   else if (k === 'play' || k === 'again') {
     // looking at the line in the middle of a drill counts as a mistake for that run
@@ -3652,7 +3814,7 @@ $('lsess').addEventListener('click', e => {
 $('lexit').addEventListener('click', exitLearn);
 document.addEventListener('keydown', e => {
   const S = LEARN.S; if (!S || S.phase !== 'study' || $('tab-learn').hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === 'ArrowRight') { S.ply = Math.min(S.L.plies.length, S.ply + 1); renderLine(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { if (S.ply < S.L.plies.length) sfxSan(S.L.plies[S.ply].san); S.ply = Math.min(S.L.plies.length, S.ply + 1); renderLine(); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { S.ply = Math.max(0, S.ply - 1); renderLine(); e.preventDefault(); }
 });
 $('lhome').addEventListener('click', async e => {
@@ -3770,6 +3932,7 @@ const anPath = n => { const p = []; for (; n; n = n.parent) p.unshift(n); return
 // move number prefix for a move made from this fen ("12." or "12...")
 const anNum = (fen, first) => { const f = fen.split(' '); return f[1] === 'w' ? f[5] + '.' : first ? f[5] + '...' : ''; };
 function anGo(node) {
+  if (node.parent && node.parent === AN.cur) sfxSan(node.san); else if (AN.cur && AN.cur.parent === node) sfx('move');
   AN.cur = node; AN.sel = null; AN.dots = [];
   for (let n = node; n.parent; n = n.parent) { n.parent.last = n; n.parent.open = true; }
   renderAnalysis(); anRun();
@@ -4035,6 +4198,22 @@ function renderLan() {
 }
 $('lanbtn').addEventListener('click', async () => { $('lanov').hidden = false; try { await lanCall(); } catch { $('lanbody').innerHTML = '<p class="err">Phone access needs the newest version of the program.</p>'; } });
 $('lanclose').addEventListener('click', () => { $('lanov').hidden = true; });
+// board look and sounds: saved in meta/look, applied to every board
+$('lookbtn').addEventListener('click', () => { renderLook(); $('lookov').hidden = false; document.body.style.overflow = 'hidden'; });
+$('lookclose').addEventListener('click', () => { $('lookov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; });
+$('lookov').addEventListener('click', e => {
+  const b = e.target.closest('[data-lb],[data-lp],[data-ls]'); if (!b) return;
+  if (b.dataset.ls) return sfx(b.dataset.ls);
+  if (b.dataset.lb) LOOK.board = b.dataset.lb; else LOOK.pieces = b.dataset.lp;
+  applyLook(); renderLook(); lookSave();
+});
+$('looksnd').addEventListener('change', e => { LOOK.sound = e.target.checked; renderLook(); lookSave(); if (LOOK.sound) sfx('move'); });
+$('lookvol').addEventListener('change', e => { LOOK.vol = +e.target.value; lookSave(); sfx('move'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lookov').hidden) $('lookclose').click(); });
+Store.get('meta', 'look').then(v => {
+  if (v) { if (THEMES.some(t => t[0] === v.board)) LOOK.board = v.board; if (v.pieces === 'cburnett' || PIECESETS[v.pieces]) LOOK.pieces = v.pieces; if (typeof v.sound === 'boolean') LOOK.sound = v.sound; if (v.vol >= 0 && v.vol <= 1) LOOK.vol = +v.vol; }
+  applyLook();
+}).catch(() => applyLook());
 $('lanov').addEventListener('click', async e => {
   const t = e.target.closest('[data-lan]'); if (!t) return;
   t.disabled = true;
