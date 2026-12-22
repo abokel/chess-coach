@@ -4001,6 +4001,9 @@ function dtShow(o) {
     if (C.color === 'w') {
       $('dtboard').innerHTML = boardHtml({ fen: b.fen(), arrows: [{ uci: p.uci, color: GREEN }] }, false);
       $('dtcap').innerHTML = `Every game starts with <span class="dtmv">1.${esc(p.san)}</span>. Then pick what Black plays.`;
+    } else if (Courses.sansOf(C.tree.opts[0].pgn).length === 1) { // the tree starts with White's first move
+      $('dtboard').innerHTML = boardHtml({ fen: b.fen() }, true);
+      $('dtcap').innerHTML = 'Pick what White plays first.';
     } else {
       b.move(p.san);
       $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: [p.uci.slice(0, 2), p.uci.slice(2, 4)], arrows: [{ uci: q.uci, color: GREEN }] }, true);
@@ -4090,7 +4093,7 @@ function renderLearnGames() {
   if (!R.games.size) { el.innerHTML = `<p class="empty">Build a playing report and this card shows how your own ${esc(C.name)} games went: your score, where you left the course, and which replies it doesn't cover yet.</p>`; return; }
   const own = C.color === 'w' ? 0 : 1, main = C.lines[0].plies.filter(p => p.mine).map(p => p.san);
   const mineC = [...R.games.entries()].filter(([, G]) => G.sum && G.sum.color === C.color);
-  const p0 = C.lines[0].plies, start = C.match ? C.match[0] : C.color === 'w' ? `1.${main[0]} with an early ${main[1]}` : `1.${p0[0].san} ${p0[1].san}`;
+  const p0 = C.lines[0].plies, start = C.match ? (C.match.length > 2 ? C.match.slice(0, 2).join(', ') + ' and others' : C.match.join(' or ')) : C.color === 'w' ? `1.${main[0]} with an early ${main[1]}` : `1.${p0[0].san} ${p0[1].san}`;
   const pre = C.match && C.match.map(m => Courses.sansOf(m));
   const isIt = pre ? G => pre.some(ms => ms.length <= G.game.moves.length && ms.every((san, i) => G.game.moves[i].san === san))
     : C.color === 'b'

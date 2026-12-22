@@ -48,9 +48,11 @@ USE IT
      worked out ahead of time, so checking is instant). Positions you miss go on a retry
      list and come back the next day, then after 3, 7, 16 and 35 days until you know them.
      "Play it out vs Stockfish" continues any position against the engine.
-  5. Learn: opening courses for a full repertoire: the London System as White, the
-     Caro-Kann against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London
-     (an active answer when White plays the London). Each has a decision tree ("if they
+  5. Learn: opening courses for a full repertoire: the London System or the Italian
+     Game as White (with the Advance Variation against the Caro-Kann), the Caro-Kann
+     against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
+     answer when White plays the London) and a course against the English, the Reti
+     and other first moves. Each has a decision tree ("if they
      play this, you play that"). Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
      With a report built, it also shows where your own games left the course.
