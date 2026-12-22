@@ -1812,6 +1812,82 @@ const Courses = (() => {
       tip: 'Stay in front of the pawn and take the opposition: when the white king steps up, face it with one square between. When the pawn reaches the seventh with check, step right in front of it (...Ke8 against a pawn on e7): then White can only stalemate you or give up the pawn.' },
   ];
 
-  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status };
+  // ---------- opponent prep ----------
+  // games: [{pgn, white, black, result, ts, tc}] of one opponent (name, lower case). built: Courses.build() of each
+  // course. Returns what they play (first moves as White, answers to 1.e4 and 1.d4 as Black), how they meet each of
+  // your courses (their moves in positions of your course where it's their turn, with the course lines that cover
+  // them, or where they leave it), their results, and how their losses end. Pure: no engine, no DOM.
+  function prep(name, games, built, Chess) {
+    const me = String(name).toLowerCase();
+    const score = r => (r === 'win' ? 1 : r === 'draw' ? .5 : 0);
+    const tally = (map, key, res) => { const e = map.get(key) || { key, n: 0, pts: 0 }; e.n++; e.pts += score(res); map.set(key, e); };
+    const top = map => [...map.values()].sort((a, b) => b.n - a.n).map(e => ({ ...e, score: e.pts / e.n }));
+    const first = { w: new Map(), e4: new Map(), d4: new Map(), other: new Map() };
+    const courses = built.map(C => ({ C, nodes: new Map(), review: new Map(), left: new Map(), games: 0 }));
+    const res = { win: 0, draw: 0, loss: 0 }, losses = { time: 0, mate: 0, resign: 0, other: 0 }, lossLen = [], tcs = new Map();
+    let n = 0, asW = 0;
+    for (const g of games) {
+      const col = String(g.white).toLowerCase() === me ? 'w' : String(g.black).toLowerCase() === me ? 'b' : null;
+      if (!col) continue;
+      if (/\[FEN "/.test(g.pgn) && !/\[FEN "rnbqkbnr\/pppppppp\/8\/8\/8\/8\/PPPPPPPP\/RNBQKBNR w KQkq - 0 1"/.test(g.pgn)) continue; // not from the start
+      let sans; try { const c0 = new Chess(); c0.loadPgn(g.pgn); sans = c0.history(); } catch { continue; }
+      if (!sans.length) continue;
+      const r = g.result === '1/2-1/2' ? 'draw' : (g.result === '1-0') === (col === 'w') ? 'win' : 'loss';
+      n++; if (col === 'w') asW++; res[r]++;
+      tcs.set(g.tc || 'other', (tcs.get(g.tc || 'other') || 0) + 1);
+      if (col === 'w') tally(first.w, sans[0], r);
+      else if (sans[1]) tally(sans[0] === 'e4' ? first.e4 : sans[0] === 'd4' ? first.d4 : first.other, sans[1], r);
+      if (r === 'loss') {
+        const term = (g.pgn.match(/\[Termination "([^"]*)"/) || [])[1] || '';
+        const last = sans[sans.length - 1] || '';
+        if (/time/i.test(term)) losses.time++; else if (/checkmate/i.test(term) || last.endsWith('#')) losses.mate++;
+        else if (/resign|normal/i.test(term) || !term) losses.resign++; else losses.other++;
+        lossLen.push(Math.ceil(sans.length / 2));
+      }
+      // walk the game through each course where they play the other colour
+      for (const K of courses) {
+        if (K.C.color === col) continue;
+        // a game "meets" the course once the opponent plays one of its moves; the very first move doesn't count
+        // as leaving it (1.d4 against a 1.e4 course just means the course doesn't apply)
+        const c = new Chess(); let met = false, out = null, deep = null;
+        for (let i = 0; i < sans.length && i < 40; i++) {
+          const key = posKey(c.fen()), N = K.C.nodes.get(key), theirs = (i % 2 === 0) === (col === 'w');
+          if (!N) break;
+          let mv; try { mv = c.move(sans[i]); } catch { break; }
+          if (!mv) break;
+          const known = N.next.has(mv.san);
+          if (theirs && (known || met)) {
+            const e = K.nodes.get(key) || { key, fen: N.fen, path: sans.slice(0, i), n: 0, moves: new Map() };
+            e.n++;
+            const m = e.moves.get(mv.san) || { san: mv.san, n: 0, pts: 0, lines: known ? N.next.get(mv.san).lines : null };
+            m.n++; m.pts += score(r); e.moves.set(mv.san, m); K.nodes.set(key, e);
+          }
+          if (!known) { if (theirs && met) out = { path: sans.slice(0, i + 1) }; break; } // on your side: you'd have played differently
+          if (theirs) met = true;
+          deep = { path: sans.slice(0, i + 1), line: N.next.get(mv.san).lines[0] };
+        }
+        if (!met) continue;
+        K.games++;
+        if (out) { const k = out.path.join(' '); const e = K.left.get(k) || { path: out.path, n: 0 }; e.n++; K.left.set(k, e); }
+        if (deep) { const k = deep.path.join(' '); const e = K.review.get(k) || { path: deep.path, line: deep.line, n: 0 }; e.n++; K.review.set(k, e); }
+      }
+    }
+    const per = courses.map(K => {
+      const nodes = [...K.nodes.values()].filter(e => e.path.length).sort((a, b) => b.n - a.n || a.path.length - b.path.length)
+        .map(e => ({ path: e.path, fen: e.fen, n: e.n, moves: [...e.moves.values()].sort((a, b) => b.n - a.n).map(m => ({ san: m.san, n: m.n, score: m.pts / m.n, covered: !!m.lines, lines: m.lines ? [...new Set(m.lines)] : [] })) }));
+      // where their games ended up in the course (the deepest course move reached), most often first, with the
+      // course line to drill for it (the first line through that move, the main one for the branch)
+      const review = [...K.review.values()].sort((a, b) => b.n - a.n || b.path.length - a.path.length);
+      return { id: K.C.id, name: K.C.name, color: K.C.color, games: K.games, nodes, review, left: [...K.left.values()].sort((a, b) => b.n - a.n) };
+    });
+    lossLen.sort((a, b) => a - b);
+    return {
+      n, asWhite: asW, asBlack: n - asW, res, tcs: [...tcs.entries()].sort((a, b) => b[1] - a[1]),
+      first: { w: top(first.w), e4: top(first.e4), d4: top(first.d4), other: top(first.other) },
+      losses, lossMedian: lossLen.length ? lossLen[lossLen.length >> 1] : null, courses: per,
+    };
+  }
+
+  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep };
 })();
 if (typeof module !== 'undefined') module.exports = Courses;

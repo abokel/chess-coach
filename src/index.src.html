@@ -156,6 +156,15 @@ select{min-height:44px;border-radius:8px;border:1px solid var(--line);background
 .glist .r{font-weight:700;font-size:13px}
 .glist button>.small:first-child{white-space:nowrap}
 .glist .a{font-size:12px;color:var(--mute);text-align:right;white-space:nowrap}
+.autorow{margin-top:6px;gap:10px}#autost{color:var(--mute)}
+#prepout .prepgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:12px}
+#prepout h3{margin:14px 0 6px;font-size:15px}#prepout .pk{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}
+.prepc{border-top:1px solid var(--line);margin-top:14px;padding-top:6px}.prepc .pnode{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:start;margin:10px 0}
+.prepc .pnode .board.mini{width:150px}.prepc .mvl{display:grid;gap:4px}.prepc .mvl span{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.prepc .tagc{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--panel2);border:1px solid var(--line)}.prepc .tagc.no{border-color:#c9763d;color:#c9763d}
+@media (max-width:600px){.prepc .pnode{grid-template-columns:1fr}}
+.toast{position:fixed;right:16px;bottom:16px;z-index:900;max-width:380px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;display:grid;gap:8px;animation:dtin .25s ease}
+.toast b{font-size:15px}.toast .row{gap:8px;margin:0}.toast .x{position:absolute;top:6px;right:8px;border:0;background:none;font-size:18px;color:var(--mute);cursor:pointer}
 input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:16px;color:var(--ink);flex:1;min-width:10em}
 </style>
   <div class="card" id="gamescard">
@@ -164,6 +173,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
       <button class="btn go" id="gload">Load my recent games</button>
       <input type="search" id="gq" placeholder="Filter: opponent, date, opening" aria-label="Filter games">
     </div>
+    <div class="row autorow" id="autorow" hidden><label class="small"><input type="checkbox" id="autorev" checked> Review new games automatically</label><span class="small" id="autost"></span></div>
     <div class="status" id="gstatus" aria-live="polite"></div>
     <div class="glist" id="glist"></div>
     <div class="row"><button class="btn" id="gmore" hidden>Load 50 more</button><span class="btn file">Add games from a .pgn file<input type="file" id="gimport" accept=".pgn,.txt,text/plain" multiple></span></div>
@@ -810,6 +820,16 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="card"><div class="phead"><h2>Key ideas</h2></div><div class="lideas" id="lideas"></div></div>
         <div class="card" style="margin-top:16px"><div class="phead"><h2>In your games</h2><span class="small">from your playing report</span></div><div id="lgames"></div></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px" id="prepcard">
+      <div class="phead"><h2>Prepare for an opponent</h2><span class="small">their openings against your courses</span></div>
+      <div class="row" style="margin-top:0">
+        <select id="prepsite" aria-label="Opponent's site"><option value="chesscom">chess.com</option><option value="lichess">lichess</option></select>
+        <input type="search" id="prepuser" placeholder="Opponent's username" aria-label="Opponent's username" autocomplete="off" spellcheck="false">
+        <button class="btn go" id="prepgo">Scout</button>
+      </div>
+      <div class="status" id="prepst" aria-live="polite"></div>
+      <div id="prepout"></div>
     </div>
     <div class="card" style="margin-top:16px" id="egcard">
       <div class="phead"><h2>Endgame drills</h2><span class="small" id="egsum"></span></div>
@@ -2155,6 +2175,42 @@ function estimate() {
 }
 
 // names: the user's usernames (one per site), lower case
+// Analyze one saved game for the report (or the auto-review): the deepest saved analysis at this depth or deeper,
+// otherwise a full pass; then the critical moments re-searched 3 deeper, as a single-game review does (older saves
+// get this once). Saves the result. job (optional) = {k, n, tick} for progress.
+async function analyzeItem(it, engs, depth, cancelled, job = {}) {
+  job.k = job.k || 0;
+  let game; try { game = prepareGame(it.pgn, Chess); } catch { return null; }
+  const n = game.moves.length + 1; job.n = n;
+  let pos = null, d = depth, saved = false;
+  for (const sd of savedAtLeast(it.id, depth)) {
+    const p = await Store.get('pos', sd + ':' + it.id);
+    if (p && p.length === n) { pos = p; d = sd; saved = true; break; }
+  }
+  if (!pos) {
+    pos = new Array(n);
+    await runPool(engs, game, [...Array(n).keys()], depth, (i, p) => { pos[i] = p; job.k++; if (job.tick) job.tick(); }, cancelled);
+    if (cancelled() || pos.some(p => !p)) return null;
+  }
+  const deep = Math.min(24, d + 3);
+  let changed = !saved;
+  if (!(pos[0] && pos[0].gchk >= deep)) {
+    const crit = criticalIndices(game, pos).filter(i => Math.max(pos[i].chk || 0, pos[i].depth || 0) < deep);
+    job.n = n + crit.length;
+    if (crit.length) {
+      await runPool(engs, game, crit, deep, (i, p) => { if (p) { p.chk = deep; pos[i] = p; } job.k++; if (job.tick) job.tick(); }, cancelled);
+      if (cancelled()) return null;
+    }
+    pos[0] = { ...pos[0], gchk: deep };
+    changed = true;
+  }
+  if (changed) {
+    await Store.put('pos', d + ':' + it.id, slim(pos));
+    if (!SAVED.has(it.id)) SAVED.set(it.id, []);
+    if (!SAVED.get(it.id).includes(d)) SAVED.get(it.id).push(d), SAVED.get(it.id).sort((a, b) => b - a);
+  }
+  return { game, pos, saved };
+}
 async function buildReport(items, names) {
   const user = names.join(' / ');
   if (S.busy) await cancel(); else await stopPreload();
@@ -2177,40 +2233,7 @@ async function buildReport(items, names) {
     const startJob = gi => {
       if (gi >= mine.length || jobs.has(gi) || cancelled()) return;
       const it = mine[gi], job = { k: 0, n: 0, tick: null };
-      job.p = (async () => {
-        let game; try { game = prepareGame(it.pgn, Chess); } catch { return null; }
-        const n = game.moves.length + 1; job.n = n;
-        // Use the deepest saved analysis at this depth or deeper; otherwise analyze now.
-        let pos = null, d = depth, saved = false;
-        for (const sd of savedAtLeast(it.id, depth)) {
-          const p = await Store.get('pos', sd + ':' + it.id);
-          if (p && p.length === n) { pos = p; d = sd; saved = true; break; }
-        }
-        if (!pos) {
-          pos = new Array(n);
-          await runPool(engs, game, [...Array(n).keys()], depth, (i, p) => { pos[i] = p; job.k++; if (job.tick) job.tick(); }, cancelled);
-          if (cancelled()) return null;
-        }
-        // Re-search the critical moments deeper, as a single-game review does. Older saves get this once.
-        const deep = Math.min(24, d + 3);
-        let changed = !saved;
-        if (!(pos[0] && pos[0].gchk >= deep)) {
-          const crit = criticalIndices(game, pos).filter(i => Math.max(pos[i].chk || 0, pos[i].depth || 0) < deep);
-          job.n = n + crit.length;
-          if (crit.length) {
-            await runPool(engs, game, crit, deep, (i, p) => { if (p) { p.chk = deep; pos[i] = p; } job.k++; if (job.tick) job.tick(); }, cancelled);
-            if (cancelled()) return null;
-          }
-          pos[0] = { ...pos[0], gchk: deep };
-          changed = true;
-        }
-        if (changed) {
-          await Store.put('pos', d + ':' + it.id, slim(pos));
-          if (!SAVED.has(it.id)) SAVED.set(it.id, []);
-          if (!SAVED.get(it.id).includes(d)) SAVED.get(it.id).push(d), SAVED.get(it.id).sort((a, b) => b - a);
-        }
-        return { game, pos, saved };
-      })();
+      job.p = analyzeItem(it, engs, depth, cancelled, job);
       job.p.catch(() => {}); // a failure surfaces when the loop awaits this job
       jobs.set(gi, job);
     };
@@ -3179,7 +3202,8 @@ function preloadQueue(first) {
   })();
 }
 async function stopPreload() {
-  if (!PRE.running) return;
+  if (AUTO.running) AUTO.gen++; // the background review yields to anything you start
+  if (!PRE.running && !AUTO.running) return;
   PRE.gen++;
   if (APP) await httpStopAll();
   else if (drivers) { drivers.forEach(d => d.stop()); await Promise.all(drivers.map(d => d.idle())); }
@@ -3350,7 +3374,7 @@ $('rtrend').addEventListener('click', e => {
 new ResizeObserver(() => drawTrend()).observe($('rtrend'));
 
 function openInReview(id, ply, better) {
-  const g = R.games.get(id); if (!g || S.busy) return;
+  const g = R.games.get(id) || AUTO.done.get(id); if (!g || S.busy) return;
   PICK = g.item; S.meta = g.item;
   S.game = g.game; S.pos = g.pos.slice(); S.flip = g.sum && g.sum.color === 'b';
   $('pgn').value = g.item.pgn;
@@ -3360,13 +3384,156 @@ function openInReview(id, ply, better) {
   status(`Loaded from your report (depth ${$('rdepth').value}). Click Analyze for a deeper pass.`);
 }
 
+// ---------- automatic review of new games (program only) ----------
+// Every 5 minutes (and soon after the page opens) the page checks the account for new games, quietly, while
+// nothing else runs: no review or report building, no game against Stockfish, no trainer. Each new game of the
+// user's (up to 3 a round, newest first) is analyzed at the report depth like a report game, saved, added to the
+// report when one is open for this account, and announced in a notice with "Open review".
+const AUTO = { on: true, gen: 0, running: false, done: new Map(), last: 0, timer: 0 };
+const AUTO_EVERY = 5 * 60e3;
+function autoIdle() { return !S.busy && !PL.on && !TRAIN.active && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
+function autoStatus(t) { $('autost').textContent = t; }
+async function autoTick() {
+  clearTimeout(AUTO.timer); AUTO.timer = setTimeout(autoTick, AUTO_EVERY);
+  if (!APP || APP.phone || !AUTO.on || AUTO.running || STORE.file) return;
+  const acct = account(); if (!acct.user) return;
+  if (!autoIdle()) { clearTimeout(AUTO.timer); AUTO.timer = setTimeout(autoTick, 60e3); return; } // busy: try again in a minute
+  AUTO.running = true; const g = ++AUTO.gen, cancelled = () => AUTO.gen !== g;
+  try {
+    await openAccount();
+    // only games that end after the newest one already saved (a first load or older games are not "new")
+    const known = new Set(STORE.order), newest = Math.max(0, ...[...STORE.items.values()].filter(it => !it.imp).map(it => it.ts || 0));
+    if (!known.size) return;
+    let added = 0;
+    try { added = await refreshGames(() => {}); } catch { autoStatus('Couldn\'t check for new games (offline?).'); return; }
+    AUTO.last = Date.now();
+    const fresh = filtered().filter(it => !known.has(it.id) && (it.ts || 0) > newest && (isMine(it.white, acct.names) || isMine(it.black, acct.names))).slice(0, 3);
+    if (added) renderPicker();
+    if (!fresh.length) { autoStatus(`Checked ${new Date().toLocaleTimeString('en-US', { timeZone: Core.TZ, hour: 'numeric', minute: '2-digit' })} ET: no new games.`); return; }
+    const engs = await getEngines(() => {}), depth = +$('rdepth').value;
+    await bookReady;
+    for (const it of fresh) {
+      if (cancelled()) return;
+      autoStatus(`Reviewing your new game vs ${userResult(it, acct.names).col === 'w' ? it.black : it.white}…`);
+      const out = await analyzeItem(it, engs, depth, cancelled);
+      if (!out || cancelled()) return;
+      const res = Core.classifyGame(out.game.moves, out.pos);
+      const sum = Profile.summarize(out.game, out.pos, res, acct.names, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: isBot(it), ts: it.et ? it.ts : 0 });
+      const G = { game: out.game, pos: out.pos, sum, item: it };
+      AUTO.done.set(it.id, G);
+      const inReport = R.games.size && R.user === acct.names.join(' / ');
+      if (inReport) { R.games.set(it.id, G); renderReport(); }
+      autoNotice(it, G, acct.names, inReport);
+    }
+    autoStatus(`${fresh.length} new game${fresh.length > 1 ? 's' : ''} reviewed.`);
+    renderPicker();
+  } catch (e) { autoStatus(''); }
+  finally { AUTO.running = false; }
+}
+function autoNotice(it, G, names, inReport) {
+  const { col, res } = userResult(it, names), opp = col === 'w' ? it.black : it.white;
+  const word = res === 'win' ? 'You beat' : res === 'loss' ? 'You lost to' : 'You drew with';
+  const s = G.sum, bits = [s.acc != null ? `accuracy ${s.acc.toFixed(1)}` : '', s.gr ? `game rating ${s.gr}` : ''].filter(Boolean).join(', ');
+  const counts = {}; for (const m of (s.moves || [])) counts[m.cls] = (counts[m.cls] || 0) + 1;
+  const marks = ['brilliant', 'great', 'blunder'].filter(k => counts[k]).map(k => `${counts[k]} ${CL[k].n.toLowerCase()}${counts[k] > 1 ? 's' : ''}`).join(', ');
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
+  el.innerHTML = `<button class="x" aria-label="Close">×</button><span class="small">New game reviewed</span><b>${word} ${esc(opp)}</b><span class="small">${esc([bits, marks].filter(Boolean).join(' · '))}${inReport ? '. Added to your report.' : ''}</span><div class="row"><button class="btn primary" data-aopen="${esc(it.id)}">Open review</button></div>`;
+  el.addEventListener('click', e => {
+    if (e.target.closest('.x')) return el.remove();
+    const b = e.target.closest('[data-aopen]'); if (b) { el.remove(); openInReview(b.dataset.aopen, 0, false); }
+  });
+  document.body.appendChild(el);
+  sfx('correct');
+}
+$('autorev').addEventListener('change', e => { AUTO.on = e.target.checked; Store.put('meta', 'auto', { on: AUTO.on }); autoStatus(AUTO.on ? 'On: new games get reviewed every few minutes while Chess Coach is open.' : ''); if (AUTO.on) setTimeout(autoTick, 1000); });
+appReady.then(async a => {
+  if (!a || a.phone) return;
+  $('autorow').hidden = false;
+  const v = await Store.get('meta', 'auto'); if (v && typeof v.on === 'boolean') AUTO.on = v.on;
+  $('autorev').checked = AUTO.on;
+  AUTO.timer = setTimeout(autoTick, 20e3); // first check soon after opening
+});
+window.ChessCoach.AUTO = AUTO; window.ChessCoach.autoTick = autoTick;
+
+// ---------- opponent prep (Learn tab) ----------
+// Scout a username: their recent games (chess.com: the last months up to ~200 games; lichess: the last 200),
+// not saved. Courses.prep() says what they play, how they meet each of your courses (move by move, which of
+// their choices the course covers, where they leave it) and which course lines to review. No engine needed.
+const PREP = { gen: 0, res: null };
+async function scout() {
+  const site = $('prepsite').value, user = $('prepuser').value.trim();
+  if (!user) return $('prepst').textContent = 'Type the opponent\'s username first.';
+  const g = ++PREP.gen, say = t => { if (PREP.gen === g) $('prepst').textContent = t; };
+  $('prepgo').disabled = true; $('prepout').innerHTML = '';
+  try {
+    let items = [];
+    if (site === 'chesscom') {
+      const months = await ccMonths(user);
+      for (let mi = months.length - 1; mi >= 0 && mi >= months.length - 6 && items.length < 200; mi--) {
+        say(`Fetching ${user}'s chess.com games (${months[mi].slice(-7)}, ${items.length} so far)…`);
+        items = items.concat((await ccMonth(months[mi])).reverse());
+      }
+    } else items = (await liStream(user, 'max=200', t => say(t.replace('Fetching from lichess', `Fetching ${user}'s lichess games`)))).items;
+    if (PREP.gen !== g) return;
+    items = items.filter(it => !isBot(it)).slice(0, 200);
+    for (const c of Courses.LIST) if (!LEARN.built.has(c.id)) LEARN.built.set(c.id, Courses.build(c, Chess));
+    const P = Courses.prep(user, items, Courses.LIST.map(c => LEARN.built.get(c.id)), Chess);
+    PREP.res = { P, user, site };
+    say(P.n ? `${P.n} recent games of ${user} (bots left out).` : `No games found for ${user}.`);
+    renderPrep();
+  } catch (e) {
+    say(e.code === 404 ? `No ${site === 'chesscom' ? 'chess.com' : 'lichess'} player called "${user}".` : 'Couldn\'t fetch the games: ' + (e.message || e));
+  } finally { if (PREP.gen === g) $('prepgo').disabled = false; }
+}
+function prepMoves(path) { return path.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : i === 1 ? '1...' : '') + s).join(' ').replace(/(\d+\.) /g, '$1'); }
+function renderPrep() {
+  const { P, user } = PREP.res; if (!P.n) return $('prepout').innerHTML = '';
+  const pc = (a, b) => Math.round(a / Math.max(1, b) * 100) + '%';
+  const firsts = (list, tot, label) => list.length ? `<div class="pk"><b>${label}</b>${list.slice(0, 4).map(m => hbar(esc(m.key), [[m.n / tot, 'var(--acc)', `${m.n} games`]], pc(m.n, tot), `${m.n} game${m.n === 1 ? '' : 's'} · they score ${pctS(m.score)}`)).join('')}</div>` : '';
+  const sum = l => l.reduce((t, m) => t + m.n, 0);
+  const L = P.losses, nl = P.res.loss;
+  const lossTxt = nl ? `Their ${nl} losses: ${[[L.mate, 'checkmated'], [L.resign, 'resigned'], [L.time, 'on time']].filter(x => x[0]).map(([k, t]) => `${pc(k, nl)} ${t}`).join(', ')}${P.lossMedian ? `, after ${P.lossMedian} moves (median)` : ''}.` : 'No losses in these games.';
+  let h = `<div class="cstats">${[[P.n, 'games'], [`${P.res.win}-${P.res.draw}-${P.res.loss}`, 'won-drawn-lost'], [`${P.asWhite} / ${P.asBlack}`, 'as White / Black'], [P.tcs.slice(0, 2).map(([t, k]) => `${esc(t)} ${k}`).join(', '), 'time controls']].map(([v, k]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+    <p class="small">${esc(lossTxt)}</p>
+    <h3>What ${esc(user)} plays</h3><div class="prepgrid">${firsts(P.first.w, sum(P.first.w), 'As White, first move')}${firsts(P.first.e4, sum(P.first.e4), 'As Black against 1.e4')}${firsts(P.first.d4, sum(P.first.d4), 'As Black against 1.d4')}${firsts(P.first.other, sum(P.first.other), 'As Black against other first moves')}</div>`;
+  const met = P.courses.filter(c => c.games);
+  if (!met.length) h += `<p class="small">None of their games reached your courses' positions.</p>`;
+  for (const c of met) {
+    const nodes = c.nodes.filter(nd => nd.n >= 2 || c.nodes.length <= 3).slice(0, 4);
+    const bad = c.nodes.filter(nd => nd.path.length >= 2).flatMap(nd => nd.moves.filter(m => m.n >= 3 && m.score < .4).map(m => ({ ...m, path: nd.path }))).sort((a, b) => a.score - b.score).slice(0, 3);
+    h += `<div class="prepc"><h3>${c.color === 'w' ? '○' : '●'} Your ${esc(c.name)}: ${c.games} of their games</h3>`;
+    h += nodes.map(nd => `<div class="pnode">${miniBoard(nd.fen, c.color === 'b')}<div class="mvl"><span class="small">After ${esc(prepMoves(nd.path))} (${nd.n} game${nd.n === 1 ? '' : 's'}) they played:</span>${nd.moves.slice(0, 4).map(m => `<span><b>${esc(m.san)}</b> ${pc(m.n, nd.n)} · they score ${pctS(m.score)} ${m.covered ? `<span class="tagc">in your course</span><button class="btn" data-pline="${esc(m.lines[0])}" data-pcourse="${c.id}">Drill</button>` : `<span class="tagc no">not covered</span>`}</span>`).join('')}</div></div>`).join('');
+    if (bad.length) h += `<p class="small"><b>Their weak spots:</b> ${bad.map(m => `after ${esc(prepMoves(m.path))} they play ${esc(m.san)} and score only ${pctS(m.score)} (${m.n} games)`).join('; ')}.</p>`;
+    if (c.left.length) h += `<p class="small"><b>They leave your course with:</b> ${c.left.slice(0, 4).map(x => `${esc(prepMoves(x.path))} (${x.n})`).join(', ')}. Be ready to play on your own there.</p>`;
+    // lines to review: where their games left the course (2+ plies in, so the line says more than the first
+    // move), one button per line with the games that ended there
+    const byLine = new Map();
+    for (const r of c.review) if (r.line && r.path.length >= 2) { const e = byLine.get(r.line) || { ...r, n: 0 }; e.n += r.n; byLine.set(r.line, e); }
+    const rev = [...byLine.values()].sort((a, b) => b.n - a.n).slice(0, 4);
+    if (rev.length) h += `<div class="row"><span class="small">Review before the game:</span>${rev.map(r => { const Ln = LEARN.built.get(c.id).byId.get(r.line); return `<button class="btn" data-pline="${esc(r.line)}" data-pcourse="${c.id}" title="Their games reached ${esc(prepMoves(r.path))}">${esc(Ln ? Ln.name : r.line)} (${r.n} game${r.n === 1 ? '' : 's'})</button>`; }).join('')}</div>`;
+    h += `</div>`;
+  }
+  $('prepout').innerHTML = h;
+}
+$('prepgo').addEventListener('click', scout);
+$('prepuser').addEventListener('keydown', e => { if (e.key === 'Enter') scout(); });
+$('prepout').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pline]'); if (!b) return;
+  e.stopPropagation();
+  await loadCourse(b.dataset.pcourse); renderLearn();
+  const L = LEARN.C.byId.get(b.dataset.pline); if (!L) return;
+  startLearn(lstat(L) === 'new' ? 'learn' : 'drill', b.dataset.pline);
+});
+window.ChessCoach.PREP = PREP;
+
 // ---------- your games picker (Review tab) ----------
 function renderPicker() {
   const q = ($('gq').value || '').toLowerCase().trim();
   const user = account().names;
   const rows = [];
   for (const it of filtered()) {
-    const sum = R.games.get(it.id) && R.games.get(it.id).sum;
+    const G = R.games.get(it.id) || AUTO.done.get(it.id), sum = G && G.sum;
     const { col, res } = userResult(it, user);
     const opp = col === 'w' ? it.black : col === 'b' ? it.white : it.white + ' vs ' + it.black;
     const oppElo = col === 'w' ? it.belo : col === 'b' ? it.welo : '';
@@ -3424,6 +3591,7 @@ $('gmore').addEventListener('click', () => loadPicker(true));
 $('gq').addEventListener('input', renderPicker);
 $('glist').addEventListener('click', e => {
   const b = e.target.closest('[data-pick]'); if (!b || S.busy) return;
+  if (AUTO.done.has(b.dataset.pick) && !R.games.has(b.dataset.pick)) return openInReview(b.dataset.pick, 0, false);
   const it = STORE.items.get(b.dataset.pick); if (!it) return;
   PICK = it;
   $('pgn').value = it.pgn; $('pgn').dispatchEvent(new Event('input', { bubbles: true }));

@@ -86,5 +86,28 @@ s = Courses.grade(s, true, 111);
 check(s.box === 1 && s.due === 112, 'grade: fixed the same day, it comes back tomorrow');
 check(Courses.status(undefined, 1) === 'new', 'status: untouched line is new');
 
+// opponent prep: four made-up games of "opp" (two as White, two as Black)
+{
+  const G = (white, black, result, moves, term = '') => ({ white, black, result, tc: 'blitz', pgn: `[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n${term ? `[Termination "${term}"]\n` : ''}\n${moves} ${result}` });
+  const games = [
+    G('Opp', 'x', '0-1', '1.e4 c6 2.d4 d5 3.e5 Bf5 4.Nf3 e6', 'x won by checkmate'),
+    G('opp', 'y', '1-0', '1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Bf5'),
+    G('z', 'OPP', '1-0', '1.d4 d5 2.Bf4 Qd7 3.e3'),
+    G('w', 'opp', '1/2-1/2', '1.d4 Nf6 2.Bf4 d5'),
+    G('a', 'b', '1-0', '1.e4 e5'),          // not their game
+  ];
+  const built = Courses.LIST.map(c => Courses.build(c, Chess));
+  const P = Courses.prep('opp', games, built, Chess);
+  check(P.n === 4 && P.asWhite === 2 && P.res.win === 1 && P.res.loss === 2 && P.res.draw === 1, 'prep: their games, colours and results');
+  check(P.losses.mate === 1 && P.lossMedian != null, 'prep: how their losses end');
+  check(P.first.w[0].key === 'e4' && P.first.w[0].n === 2 && P.first.d4.map(m => m.key).join() === 'd5,Nf6', 'prep: first moves as White and answers to 1.d4');
+  const caro = P.courses.find(c => c.id === 'caro'), lon = P.courses.find(c => c.id === 'london');
+  const n3 = caro.nodes.find(nd => nd.path.join(' ') === 'e4 c6 d4 d5');
+  check(caro.games === 2 && n3 && n3.n === 2 && n3.moves.map(m => m.san).sort().join() === 'Nc3,e5' && n3.moves.every(m => m.covered), 'prep: their choices in your Caro-Kann, all covered (' + (n3 && n3.moves.map(m => m.san)) + ')');
+  check(lon.games === 2 && lon.left.some(x => x.path.join(' ') === 'd4 d5 Bf4 Qd7'), 'prep: where they leave your London');
+  check(caro.review.length && caro.review.every(r => built.find(c => c.id === 'caro').byId.has(r.line)), 'prep: lines to review are course lines');
+  check(!P.courses.find(c => c.id === 'slav').games, 'prep: a course for the colour they never face is empty');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

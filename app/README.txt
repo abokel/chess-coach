@@ -31,6 +31,9 @@ USE IT
      on the board" to see your move (red) against the engine's (green) and step
      through the better line. "Play from here" lets you play on from any position
      against Stockfish; "Retry my mistakes" turns the game's errors into practice.
+     While the program is open it checks for new games every 5 minutes and reviews
+     them in the background; a notice pops up with "Open review" (turn it off with
+     "Review new games automatically" under your game list).
   3. Playing report: choose up to 1000 games and a depth, then "Fetch games & build
      report". Stop whenever you like; the next run only does what's new. You get a
      coach's note, six skill scores, and tabs for openings, tactics, endgames,
@@ -51,6 +54,8 @@ USE IT
      With a report built, it also shows where your own games left the course.
      Endgame drills (mates, king and pawn, Lucena, Philidor) are played against
      full-strength Stockfish, and you can play a full game at 7 strength levels.
+     "Prepare for an opponent": type their username to see what they play, how
+     they meet your courses, where they leave them, and which lines to review.
 
   6. Analysis: set up any position (play moves, paste a FEN or moves, or place pieces)
      and see Stockfish's best lines. The tree grows as you explore: "+" on a move asks
