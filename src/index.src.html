@@ -451,6 +451,8 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .hlcard b{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:16px}
 .hlcard .small{display:block;margin-top:2px}
 .hlcard .lst{margin-top:6px;display:inline-block}
+.pocard{cursor:default}.pocard .row{margin-top:8px;gap:6px}.pocard .btn{min-height:36px;padding:0 12px}
+.lst.fail{background:light-dark(#f7e0dd,#4a2420);color:light-dark(#a3281d,#f3a49b)}
 .hlf{display:flex;gap:6px;flex-wrap:wrap}
 .hlf .chip{cursor:pointer}.hlf .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 .dv{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 3.4em;gap:12px;align-items:center;border:0;border-top:1px solid var(--line);background:none;width:100%;padding:9px 2px;text-align:left;color:var(--ink);min-height:48px}
@@ -744,6 +746,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="card"><div class="phead"><h2>Endgames you reach</h2><span class="small">score and accuracy by type</span></div><div id="etypes"></div></div>
         <div class="card"><h2>Accuracy by phase</h2><div class="bars" id="rphase"></div><p class="note">Average move accuracy for your moves. Opening is moves 1 to 12; the endgame starts when the pieces left (not counting pawns and kings) add up to 26 points or less.</p></div>
       </div>
+      <div class="card" id="po-eg-card"><div class="phead"><h2>Play out your key moments: Your endgames</h2><label class="small plvl">Stockfish <select id="po-eg-lvl" data-polvl aria-label="Stockfish strength for play-outs"></select></label></div><p class="small" id="po-eg-sub" style="margin:0 0 12px"></p><div class="hlgrid" id="po-eg"></div><div class="row" id="po-eg-more"></div></div>
     </div>
 
     <div class="rpanel" id="rp-conversion" hidden>
@@ -756,6 +759,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="card"><h2>Wins that got away</h2><div class="wl" id="cthrown"></div></div>
         <div class="card"><h2>Your best escapes</h2><div class="wl" id="ccome"></div><div id="cdef"></div></div>
       </div>
+      <div class="card" id="po-win-card"><div class="phead"><h2>Play out your key moments: Win it again</h2><label class="small plvl">Stockfish <select id="po-win-lvl" data-polvl aria-label="Stockfish strength for play-outs"></select></label></div><p class="small" id="po-win-sub" style="margin:0 0 12px"></p><div class="hlgrid" id="po-win"></div><div class="row" id="po-win-more"></div></div>
     </div>
 
     <div class="rpanel" id="rp-clock" hidden>
@@ -2406,7 +2410,7 @@ function renderReport() {
     .map(([v, t], k) => k >= 4 ? `<div><b>${v}</b><span>${t}${k === 5 && P.target ? ' · <button class="lm" data-rt="style">why?</button>' : ''}</span></div>` : `<div><b>${v}</b><span>${t}</span></div>`).join('');
   renderSession(); renderTabs();
   renderOverview(s); renderHighlights(); renderOpenings(s); renderTactics(s); renderEndgames(s); renderConversion(s); renderClock(s); renderHabits(s); renderStyle(s);
-  renderReportGames();
+  renderReportGames(); renderPlayouts();
 }
 function renderTabs() {
   if (!R.tab) R.tab = 'overview';
@@ -3096,7 +3100,7 @@ function openHold(A) {
   if (new Chess(A.fen).isGameOver()) return;
   openPlay({ fen: A.fen, me, title: 'Save the position', mode: 'Save it',
     ctx: `You were losing here as ${me === 'w' ? 'White' : 'Black'}. Play your defence and hold on for ${DEF.moves} moves: a draw, a win, or Stockfish no more than 1.5 pawns up counts as saved. Pick the strength you like.`,
-    goal: { type: 'hold', moves: DEF.moves, onDone(ok) {
+    goal: { type: 'hold', judge: true, moves: DEF.moves, onDone(ok) {
       const D = TRAIN.data; if (!D || TRAIN.key !== key) return;
       D.hold = D.hold || { tries: 0, saved: 0 };
       D.hold.tries++; if (ok) D.hold.saved++;
@@ -4184,16 +4188,17 @@ const PL = { on: false, gen: 0, lvl: 4, holdLvl: 1, b: null, saved: false, evOn:
 window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o); window.ChessCoach.SOUNDSETS = SOUNDSETS;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
-// o: {fen, me, title, ctx, goal: {type: 'mate'|'promote'|'draw', moves, onDone(ok)}, level}
+// o: {fen, me, title, ctx, mode (label), level, goal: {type: 'mate'|'promote'|'draw'|'win', moves, judge, onDone(ok, clean), onLevel(k)}}
 async function openPlay(o) {
   if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && LEVELS[sv.hold]) PL.holdLvl = sv.hold; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
     over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
   $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
-  // a 'hold' goal (saving a lost position) plays a weaker Stockfish you can change; other goals play full strength
+  // a 'hold' goal (saving a lost position) plays a weaker Stockfish you can change; goals judged by their own
+  // search (judge) let you pick the strength (o.level); drills play full strength
   const hold = !!(o.goal && o.goal.type === 'hold');
-  PL.level = hold ? PL.holdLvl : o.goal ? LEVELS.length - 1 : PL.lvl;
-  $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal && !hold;
+  PL.level = hold ? PL.holdLvl : o.goal && !o.goal.judge ? LEVELS.length - 1 : LEVELS[o.level] ? o.level : PL.lvl;
+  $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal && !hold && !o.goal.judge;
   $('plmode').textContent = o.mode || (o.goal ? 'Endgame drill' : 'Play vs Stockfish');
   $('pltitle').textContent = o.title || 'Play it out';
   $('plctx').textContent = o.ctx || `You play ${PL.me === 'w' ? 'White' : 'Black'}. Pick a strength, then make your move.`;
@@ -4226,7 +4231,7 @@ function renderPlay() {
   $('plwrap').classList.toggle('noev', !PL.evOn);
   if (PL.evOn) { paintEval(['plev', 'plevw', 'plevt', 'plevb'], PL.barEv, PL.me === 'b'); plEval(); }
   const g = PL.goal;
-  $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? 'Stockfish is thinking…' : turn === PL.me ? 'Your move' : 'Stockfish to move'}</span><span class="small">${g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` : LEVELS[PL.level].n}</span>`;
+  $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? 'Stockfish is thinking…' : turn === PL.me ? 'Your move' : 'Stockfish to move'}</span><span class="small">${g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` + (g.judge ? ' · ' + LEVELS[PL.level].n : '') : LEVELS[PL.level].n}</span>`;
   $('plmoves').innerHTML = plMovesHtml();
   $('plfb').innerHTML = PL.msg;
   const bt = (v, t, go, dis) => `<button class="btn${go ? ' go' : ''}" data-pl="${v}" ${dis ? 'disabled' : ''}>${t}</button>`;
@@ -4380,6 +4385,10 @@ function plMove(from, to) {
   if (plCheck(m)) return;
   const g = PL.goal;
   if (g && g.type === 'mate' && PL.mine >= g.moves) return plEnd(`Out of moves: no mate within ${g.moves}. Try a faster plan.`, false);
+  if (g && g.judge) {
+    plJudge(m);
+    if (PL.mine >= g.moves) { PL.thinking = true; PL.msg = 'Checking the position…'; renderPlay(); return; }
+  }
   plEngine(m);
 }
 async function plEngine(myMove) {
@@ -4388,7 +4397,7 @@ async function plEngine(myMove) {
   const t0 = performance.now();
   let r = null;
   try { const engs = await getEngines(() => {}); r = await engs[0].evalPos(fen, [], b.turn(), plDepth(L.d)); } catch {}
-  if (gen !== PL.gen) return;
+  if (gen !== PL.gen || PL.over) return;
   if (r) PL.ev = r.best.ev;
   const g = PL.goal, sv = r ? Core.subj(r.best.ev, PL.me) : null;
   // goal checks that need the engine's view of the position
@@ -4396,11 +4405,11 @@ async function plEngine(myMove) {
     if (sv && (sv.mate ? sv.v > 0 : sv.v >= 500)) return plEnd('You promoted and the win is clear. Well done!', true);
     return plEnd('You promoted, but the new queen is lost. Look for a safer way to queen.', false);
   }
-  if (g && g.type === 'draw' && PL.mine >= g.moves) {
+  if (g && g.type === 'draw' && !g.judge && PL.mine >= g.moves) {
     const held = sv && !sv.mate && sv.v > -150;
     return plEnd(held ? `${g.moves} moves and still a draw. You held it!` : 'Stockfish is now winning. The drawing setup broke down somewhere.', held);
   }
-  if (g && g.type === 'hold' && PL.mine >= g.moves) {
+  if (g && g.type === 'hold' && !g.judge && PL.mine >= g.moves) {
     const held = sv && (sv.mate ? sv.v > 0 : sv.v > DEF.hold);
     return plEnd(held ? `${g.moves} moves and you are still in the game. Saved!` : `Stockfish is clearly winning now (${r ? Core.fmtEval(r.best.ev) : '?'}). Try again, or pick a weaker strength.`, !!held);
   }
@@ -4411,7 +4420,7 @@ async function plEngine(myMove) {
   else if (r.second && Math.random() < L.p2 && Math.abs(Core.ep(r.best.ev) - Core.ep(r.second.ev)) < .3) u = r.second.uci;
   const wait = 350 - (performance.now() - t0);
   if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
-  if (gen !== PL.gen) return;
+  if (gen !== PL.gen || PL.over) return;
   const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
   PL.thinking = false; sfxSan(m.san, true);
   if (plCheck(m)) return;
@@ -4421,7 +4430,7 @@ function plPgn() {
   const b = new Chess(PL.start);
   for (const san of PL.b.history()) b.move(san);
   const me = 'You', sf = 'Stockfish (' + LEVELS[PL.level].n + ')';
-  b.setHeader('Event', PL.goal && PL.goal.type === 'hold' ? 'Saving a lost position' : PL.goal ? 'Endgame drill' : 'Practice game');
+  b.setHeader('Event', PL.goal && PL.goal.type === 'hold' ? 'Saving a lost position' : PL.o.mode || (PL.goal ? 'Endgame drill' : 'Practice game'));
   b.setHeader('White', PL.me === 'w' ? me : sf); b.setHeader('Black', PL.me === 'b' ? me : sf);
   b.setHeader('Date', Core.etDate(Date.now()).replace(/-/g, '.'));
   if (PL.start !== new Chess().fen()) { b.setHeader('SetUp', '1'); b.setHeader('FEN', PL.start); }
@@ -4466,8 +4475,9 @@ $('plbtns').addEventListener('click', async e => {
 const plSave = () => Store.put('meta', 'play', { level: PL.lvl, hold: PL.holdLvl, bar: PL.evOn, rate: PL.rateOn }).catch(() => {});
 $('pllevel').addEventListener('change', e => {
   PL.level = +e.target.value;
-  if (PL.goal && PL.goal.type === 'hold') PL.holdLvl = PL.level; else PL.lvl = PL.level;
-  plSave(); renderPlay();
+  if (PL.goal && PL.goal.onLevel) { PL.o.level = PL.level; PL.goal.onLevel(PL.level); } // a play-out keeps its own strength
+  else { if (PL.goal && PL.goal.type === 'hold') PL.holdLvl = PL.level; else PL.lvl = PL.level; plSave(); }
+  renderPlay();
 });
 $('plevon').addEventListener('change', e => { PL.evOn = e.target.checked; PL.barFen = null; plSave(); renderPlay(); });
 $('plrate').addEventListener('change', e => {
@@ -4477,6 +4487,155 @@ $('plrate').addEventListener('change', e => {
 });
 $('plexit').addEventListener('click', closePlay);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && PL.on) closePlay(); });
+
+// Goals with judge: true are judged by the depth-16 search of the position after each of your moves
+// (plAnalyze, shared with the eval bar and move ratings), not by the engine's own search, whose depth
+// follows the chosen strength. It runs beside Stockfish's reply; a verdict ends the game (plEngine stops
+// once PL.over is set). win: checkmate, or Stockfish resigns when you are +5 or better (or have a mate)
+// after g.after moves or right after a promotion; it fails below g.floor (centipawns, your side) or at
+// g.moves. draw: holding means above -1.5 after g.moves (a draw or better); clearly lost (-4) ends it early.
+async function plJudge(m) {
+  const g = PL.goal, gen = PL.gen, fen = PL.b.fen(), ply = PL.b.history().length - 1, n = PL.mine, last = n >= g.moves;
+  const r = await plAnalyze(fen);
+  const h = PL.b.history({ verbose: true });
+  if (gen !== PL.gen || !PL.on || PL.over || !h[ply] || h[ply].after !== fen) return;
+  if (!r || !r.best) { if (last) plEnd('The engine could not check the position. Try again.', false); return; }
+  const s = Core.subj(r.best.ev, PL.me), cp = s.mate ? (s.v > 0 ? 1e5 : -1e5) : s.v;
+  if (g.type === 'win') {
+    if (cp >= 500 && (n >= g.after || m.promotion)) return plEnd(s.mate ? 'Stockfish resigns: mate is coming. You won it this time!' : 'Stockfish resigns: you are clearly winning. You won it this time!', true);
+    if (cp < g.floor) return plEnd(cp <= -150 ? 'Stockfish is better now. The win slipped away.' : 'The winning edge is gone. Take it back and look for a safer plan.', false);
+    if (last) plEnd(`Out of moves: still not decided after ${g.moves}. Look for a faster way to win.`, false);
+  } else if (g.type === 'draw') {
+    if (cp <= -400) return plEnd('Stockfish is winning now. The draw slipped away.', false);
+    if (last) plEnd(cp >= 150 ? `${g.moves} moves and you are the one pressing. Better than a draw!` : cp > -150 ? `${g.moves} moves and still level. You held it!` : 'Stockfish is better now. The draw slipped away.', cp > -150);
+  } else if (g.type === 'hold' && last) {
+    // saving a lost position: still in the game after g.moves (DEF.hold), judged at depth 16 like the others
+    const held = cp > DEF.hold;
+    plEnd(held ? `${g.moves} moves and you are still in the game. Saved!` : `Stockfish is clearly winning now (${Core.fmtEval(r.best.ev)}). Try again, or pick a weaker strength.`, held);
+  }
+}
+
+// ---------- play out your key moments ----------
+// Play-out challenges from the report's games, against Stockfish at a strength that fits you.
+// "Win it again" (Conversion tab): in each game you didn't win (draw or loss), the first position after the
+// opening (Core.phaseOf) with you to move where you were clearly winning (+3 or better, or 85%+ win chance).
+// "Your endgames" (Endgames tab): the first endgame position (sum.eg.ply, or the next ply) with you to move;
+// +2 or better = win it, above -1 = hold it (a draw or better), worse = left out (lost positions are for
+// the Saving lost positions trainer). Newest games first, 12 shown per list, "show more" adds 12.
+// Results per position in the training data: D.playouts[key] = {tries, wins, clean, last, kind, goal, res}
+// (key "po:<game id>:<ply>"); D.poLevel = the strength chosen for play-outs (default: poLevelFor(poRating())).
+const PO = { lim: { win: 12, eg: 12 }, items: { win: [], eg: [] }, by: new Map() };
+const PO_WIN = 3, PO_WIN_WP = 85, PO_EG_WIN = 2, PO_EG_EQ = -1, PO_MAX = 60, PO_AFTER = 8, PO_HOLD = 30, PO_STEP = 12;
+window.ChessCoach.PO = PO; window.ChessCoach.poStart = k => poStart(k); window.ChessCoach.renderPlayouts = () => renderPlayouts();
+for (const k of ['win', 'eg']) $(`po-${k}-lvl`).innerHTML = LEVELS.map((l, j) => `<option value="${j}">${j + 1}. ${l.n}</option>`).join('');
+// your rating -> a LEVELS index (Beginner under 700 ... Full strength from 2200)
+function poLevelFor(elo) { const cuts = [700, 1000, 1300, 1600, 1900, 2200]; let k = 0; while (k < cuts.length && elo >= cuts[k]) k++; return k; }
+// your typical rating: the median of your ratings in these games, else your typical game rating, else 1200
+function poRating() {
+  const v = [...R.games.values()].map(G => G.sum && +G.sum.elo).filter(x => x > 0).sort((a, b) => a - b);
+  if (v.length) return { elo: v[v.length >> 1], from: 'your typical rating' };
+  const L = R.s && R.s.strength && R.s.strength.level;
+  return L ? { elo: L, from: 'your typical game rating' } : { elo: 1200, from: '' };
+}
+function poLevel() { const D = TRAIN.data; return D && LEVELS[D.poLevel] ? D.poLevel : poLevelFor(poRating().elo); }
+function poEvStr(ev, c) { const s = Core.subj(ev, c); return s.mate ? (s.v > 0 ? '+M' : '−M') + Math.abs(s.v) : fmtP(s.v / 100); }
+function poOver(fen) { try { return new Chess(fen).isGameOver(); } catch { return true; } }
+function poList() {
+  const win = [], eg = [];
+  for (const [id, G] of R.games) {
+    const sm = G.sum; if (!sm || !sm.color || !G.game || !G.pos) continue;
+    const c = sm.color, fens = G.game.fens, pos = G.pos;
+    const mine = i => i < fens.length && pos[i] && pos[i].ev && fens[i].split(' ')[1] === c;
+    const item = (kind, i, goal) => ({ key: `po:${id}:${i}`, kind, goal, id, i, fen: fens[i], color: c, cp: Core.subj(pos[i].ev, c), evs: poEvStr(pos[i].ev, c),
+      opp: sm.opp || '?', date: sm.date || '', ts: sm.ts || 0, result: sm.result || 'draw', mn: +fens[i].split(' ')[5] || 1 });
+    if (sm.result === 'draw' || sm.result === 'loss') {
+      for (let i = 2; i < fens.length; i++) {
+        if (!mine(i) || Core.phaseOf(fens[i]) === 'opening') continue;
+        const wp = Core.winPct(pos[i].ev);
+        if ((Profile.pawns(pos[i].ev, c) >= PO_WIN || (c === 'w' ? wp : 100 - wp) >= PO_WIN_WP) && !poOver(fens[i])) { win.push(item('win', i, 'win')); break; }
+      }
+    }
+    if (sm.eg) {
+      const i = [sm.eg.ply, sm.eg.ply + 1].find(mine);
+      if (i != null && !poOver(fens[i])) {
+        const v = Profile.pawns(pos[i].ev, c), goal = v >= PO_EG_WIN ? 'win' : v > PO_EG_EQ ? 'draw' : null;
+        if (goal) eg.push({ ...item('eg', i, goal), type: Profile.endgameType(fens[i]) });
+      }
+    }
+  }
+  const by = (a, b) => b.ts - a.ts || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  return { win: win.sort(by), eg: eg.sort(by) };
+}
+function poStat(x) {
+  const e = TRAIN.data && TRAIN.data.playouts && TRAIN.data.playouts[x.key];
+  const w = x.goal === 'win' ? 'Won' : 'Held';
+  if (!e || !e.tries) return { tag: '<span class="lst new">Not tried</span>', n: '', st: 'new' };
+  const n = `${e.tries} tr${e.tries === 1 ? 'y' : 'ies'} · ${e.wins} ${x.goal === 'win' ? 'won' : 'held'}`;
+  if (e.clean) return { tag: `<span class="lst learned">${w}</span>`, n, st: 'won' };
+  if (e.wins) return { tag: `<span class="lst learning">${w} with help</span>`, n, st: 'help' };
+  return { tag: '<span class="lst fail">Failed</span>', n, st: 'failed' };
+}
+function poCard(x) {
+  const s = poStat(x), goal = x.goal === 'win' ? 'Goal: win it' : 'Goal: hold the draw or better';
+  return `<div class="hlcard pocard" data-pokey="${esc(x.key)}" data-st="${s.st}"><div class="board mini">${boardHtml({ fen: x.fen }, x.color === 'b')}</div>`
+    + `<b>vs ${esc(x.opp)}</b><span class="small">${esc(x.date)} · move ${x.mn} · <span class="res-${esc(x.result)}">${{ win: 'won', draw: 'drawn', loss: 'lost' }[x.result] || ''}</span></span>`
+    + `<span class="small">Start ${esc(x.evs)} · ${goal}${x.type ? ` · ${esc((EG_NAME[x.type] || '').toLowerCase())}` : ''}</span>${s.tag}${s.n ? `<span class="small">${s.n}</span>` : ''}`
+    + `<div class="row"><button class="btn go" data-po="${esc(x.key)}">Play it</button><button class="btn" data-gp="${esc(x.id)}" data-p="${x.i}" title="Open this game at this position">See game</button></div></div>`;
+}
+function renderPlayouts() {
+  if (!$('po-win')) return;
+  PO.items = poList(); PO.by = new Map([...PO.items.win, ...PO.items.eg].map(x => [x.key, x]));
+  const lvl = poLevel(), rt = poRating(), D = TRAIN.data;
+  const why = D && LEVELS[D.poLevel] ? 'your choice' : rt.from ? `from ${rt.from}, ${rt.elo}` : 'a middle strength';
+  const TXT = {
+    win: ['Games you were clearly winning (+3 or better) but did not win. Start from the first such position and beat Stockfish this time: mate it, or get to +5 and keep it for a few moves.', 'No games where a clear win got away. Well played.', 'endgames'],
+    eg: ['The first endgame position of each game. Win the ones you were winning (+2 or better) and hold the level ones to a draw or better.', 'No endgames you were winning or level in yet.', 'conversion'],
+  };
+  for (const k of ['win', 'eg']) {
+    const L = PO.items[k], lim = PO.lim[k], st = L.map(poStat), other = PO.items[k === 'win' ? 'eg' : 'win'].length;
+    const won = st.filter(s => s.st === 'won' || s.st === 'help').length, clean = st.filter(s => s.st === 'won').length, tried = st.filter(s => s.st !== 'new').length;
+    $(`po-${k}-lvl`).value = lvl;
+    $(`po-${k}-sub`).innerHTML = L.length
+      ? `${esc(TXT[k][0])}<br>${hl(L.length + ' position' + (L.length === 1 ? '' : 's'))} · ${tried} tried · ${won} ${k === 'win' ? 'won' : 'done'} · ${clean} without help. Stockfish strength: ${esc(LEVELS[lvl].n)} (${esc(why)}).`
+        + (other ? ` <button class="lm" data-rt="${TXT[k][2]}">${other} ${k === 'win' ? 'endgame' + (other === 1 ? '' : 's') + ' to play out' : (other === 1 ? 'win' : 'wins') + ' to play again'}</button>` : '')
+      : esc(TXT[k][1]);
+    $(`po-${k}`).innerHTML = L.slice(0, lim).map(poCard).join('');
+    $(`po-${k}-more`).innerHTML = L.length > lim ? `<button class="btn" data-pomore="${k}">Show ${Math.min(PO_STEP, L.length - lim)} more (${L.length - lim} left)</button>` : '';
+  }
+}
+function poStart(key) {
+  const x = PO.by.get(key); if (!x) return false;
+  const cp = x.cp.mate ? (x.cp.v > 0 ? 1e5 : -1e5) : x.cp.v, side = x.color === 'w' ? 'White' : 'Black';
+  const goal = x.goal === 'win'
+    ? { type: 'win', judge: true, moves: PO_MAX, after: PO_AFTER, floor: Math.max(50, Math.min(150, cp - 150)) }
+    : { type: 'draw', judge: true, moves: PO_HOLD };
+  goal.onDone = (ok, clean) => poDone(x, ok, clean);
+  goal.onLevel = k => { if (TRAIN.data) { TRAIN.data.poLevel = k; saveTrain(); renderPlayouts(); } };
+  const when = x.kind === 'win' ? `You were ${x.evs} here on move ${x.mn}, and the game ended in a ${x.result}.` : `This endgame began on move ${x.mn} with you at ${x.evs}.`;
+  const task = x.goal === 'win'
+    ? `Win it: mate, or reach +5 and Stockfish resigns once you have played ${PO_AFTER} moves. Dropping below ${fmtP(goal.floor / 100)} ends the try.`
+    : `Hold it for ${PO_HOLD} moves: a draw or better. If Stockfish gets clearly winning, the try ends.`;
+  openPlay({ fen: x.fen, me: x.color, level: poLevel(), mode: x.kind === 'win' ? 'Win it again' : 'Your endgame',
+    title: `vs ${x.opp}, ${x.date}`, ctx: `You play ${side}. ${when} ${task}`, goal });
+  return true;
+}
+async function poDone(x, ok, clean) {
+  if (!TRAIN.data) await loadTrain();
+  const D = TRAIN.data, P = D.playouts || (D.playouts = {});
+  const e = P[x.key] || (P[x.key] = { tries: 0, wins: 0, clean: 0, kind: x.kind, goal: x.goal });
+  e.tries++; if (ok) e.wins++; if (ok && clean) e.clean++;
+  e.last = todayStr(); e.res = ok ? (clean ? 'won' : 'help') : 'failed';
+  saveTrain(); renderPlayouts();
+}
+$('tab-report').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || t.disabled) return;
+  if (t.dataset.po) poStart(t.dataset.po);
+  else if (t.dataset.pomore) { PO.lim[t.dataset.pomore] += PO_STEP; renderPlayouts(); }
+});
+$('tab-report').addEventListener('change', e => {
+  if (!e.target.matches('[data-polvl]') || !TRAIN.data) return;
+  TRAIN.data.poLevel = +e.target.value; saveTrain(); renderPlayouts();
+});
 $('playhere').addEventListener('click', () => {
   if (!S.game) return;
   const i = S.view ? S.view.i : S.ply, fen = S.game.fens[i];
