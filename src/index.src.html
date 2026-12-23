@@ -3737,7 +3737,8 @@ async function rushMove(from, to) {
     }
     if (RUSH.gen !== gen || RUSH.cur !== C) return;
     if (!ev) { $('rushfb').textContent = "Couldn't check that move: next one."; C.state = 'next'; setTimeout(() => { if (RUSH.gen === gen) rushNext(); }, RUSH_SHOW_MS); return; }
-    ok = (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100 < 2.5;
+    // lost positions: win chance barely moves there, so judge them like the Saving lost positions trainer
+    ok = isDef(C.pz) ? defJudge(P, ev, c).ok : (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100 < 2.5;
   }
   const bestSan = (pvSan(C.fen, [P.best.uci], 1)[0] || {}).san || P.best.uci;
   if (ok) {
