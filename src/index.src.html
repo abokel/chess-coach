@@ -487,6 +487,10 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .tpanel h2{font-size:22px;margin:0 0 6px}
 .tfb{margin:14px 0 4px;min-height:1.5em;font-size:16px;line-height:1.5}
 .tfb .ok{color:var(--acc2);font-weight:700}.tfb .no{color:#d8352a;font-weight:700}
+.flprog{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 8px;font-size:14px}
+.flprog b{background:var(--panel2);border-radius:999px;padding:2px 10px;font-size:13px}
+.flprog span{color:var(--mute)}
+.flopt{display:flex;gap:6px;align-items:center;margin-top:14px;color:var(--mute)}
 .ts3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
 .ts3 div{background:var(--panel2);border-radius:10px;padding:10px 12px}
 .ts3 b{display:block;font:800 26px/1.1 Archivo,sans-serif}
@@ -787,9 +791,11 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div><div class="pbar" id="tside"></div><div class="board tboard" id="tboard"></div></div>
         <div class="tpanel">
           <h2 id="tprompt"></h2>
+          <div class="flprog" id="tflprog" hidden></div>
           <p class="sub" id="tctx"></p>
           <div class="tfb" id="tfb" aria-live="polite"></div>
           <div class="row" id="tbtns"></div>
+          <label class="flopt small"><input type="checkbox" id="tfull" checked> Play out the whole line</label>
         </div>
       </div>
     </div>
@@ -3077,6 +3083,7 @@ function loadPuzzle() {
   const e = pz.base && TRAIN.data.srs[pz.base];
   $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '') + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. You played <b>${esc(num + pz.san)}</b> here, ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance.`;
   $('tfb').innerHTML = 'Click a piece, then the square to move it to.';
+  flInit(A);
   renderTBoard(); renderTButtons();
   preloadQueue(A.list.slice(A.k, A.k + 3));
 }
@@ -3247,6 +3254,7 @@ async function tryMove(from, to) {
     if (ev) { loss = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100); ok = loss < 2.5; cls = ok ? null : Core.pointLossClass(P.ev, ev, c); }
   }
   if (ok) {
+    if (flSolved(A, m, top)) return; // a multi-move line goes on (or ends) there
     A.state = 'done'; markDone(true); setTimeout(() => sfx('correct'), 150);
     if (!top) A.arrows = [{ uci: P.best.uci, color: GREEN }];
     const line = lineText(A.fen, P.best.pv, 8);
@@ -3265,7 +3273,7 @@ async function tryMove(from, to) {
 }
 function finishTraining() {
   const A = TRAIN.active, r = A.results, sol = r.filter(x => x.solved).length, first = r.filter(x => x.first).length;
-  A.state = 'finished';
+  A.state = 'finished'; flRender(null);
   $('tprompt').textContent = r.length ? 'Session complete' : 'Nothing left here';
   $('tctx').innerHTML = r.length ? `You solved <b>${sol} of ${r.length}</b> positions, <b>${first}</b> right first time.` : 'All of these positions are done for today.';
   $('tfb').innerHTML = sol < r.length ? 'Positions you didn\'t solve come back in a later session.' : 'Every one solved. New positions appear as you play and analyze more games.';
@@ -3288,9 +3296,10 @@ $('tbtns').addEventListener('click', e => {
   if (k === 'hint') {
     A.hint = true; A.hl = [A.P.best.uci.slice(0, 2)];
     const p = new Chess(A.fen).get(A.P.best.uci.slice(0, 2));
-    $('tfb').innerHTML = `Hint: look at your ${PNAME[p ? p.type : 'p']} on ${A.P.best.uci.slice(0, 2)}.${A.pz.motif ? ` There's ${MOTIF_ONE[A.pz.motif]} here.` : ''}`;
+    $('tfb').innerHTML = `Hint: look at your ${PNAME[p ? p.type : 'p']} on ${A.P.best.uci.slice(0, 2)}.${A.pz.motif && !flStep(A) ? ` There's ${MOTIF_ONE[A.pz.motif]} here.` : ''}`;
     renderTBoard(); renderTButtons();
   } else if (k === 'show') {
+    if (flShow(A)) return;
     A.state = 'done'; markDone(false);
     A.cur = A.fen; A.hl = []; A.sel = null; A.dots = []; A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
     const bm = pvSan(A.fen, [A.P.best.uci], 1)[0], line = lineText(A.fen, A.P.best.pv, 8);
@@ -3337,6 +3346,133 @@ async function startRetry() {
 $('retry').addEventListener('click', startRetry);
 $('tstart').addEventListener('click', () => startTraining(null));
 window.ChessCoach = { R, S, TRAIN, PRE }; // handle for tests and debugging
+
+// ---------- find the whole line (multi-move puzzles) ----------
+// A tactic is often more than one move. When the engine's line goes on in a forcing way, the trainer plays
+// the opponent's reply from the line and asks for your next move, like a chess.com puzzle.
+// Which positions: missed tactics (also on the retry list), forced mates for you, and positions whose first
+// move is a check or capture that is the only good move (second best loses 10%+).
+// The line goes on after each of your moves while: fewer than FL.MAX (3) of your moves were played, the game
+// isn't over, the engine's line still has the opponent's reply and your next move, and that next move is a
+// check, a capture or a promotion (in a forced mate for you, every move counts). Otherwise it ends there.
+// Follow-up moves: the line's move or a mate counts, as does any move within 2.5% win chance of the line's
+// eval (tryMove's normal check, one short search at depth 12); a different good move ends the puzzle there as
+// solved. Wrong tries, hints and shown answers at any step make the puzzle "not clean" (retry list).
+const FL = { on: true, MAX: 3, DELAY: 600 };
+Store.get('meta', 'fullline').then(v => { if (v && v.on === false) FL.on = false; $('tfull').checked = FL.on; }).catch(() => {});
+$('tfull').addEventListener('change', e => {
+  FL.on = e.target.checked; Store.put('meta', 'fullline', { on: FL.on });
+  const A = TRAIN.active; // takes effect at once while the first move is still to find
+  if (A && A.state === 'play' && !flStep(A)) { flInit(A); if (!A.fl) $('tprompt').textContent = 'Find the best move'; }
+});
+const flStep = A => !!(A && A.fl && A.fl.n > 1); // past the first move of a line
+const flForcing = m => !!(m && (m.captured || m.promotion || /[+#]/.test(m.san)));
+const flMate = (P, c) => !!(P.best.ev && P.best.ev.mate !== undefined && Core.epFor(P.best.ev, c) > 0.99);
+const flUci = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+function flEligible(pz, fen, P, c) {
+  const mod = pz.mod === 'review' && pz.src ? pz.src.mod : pz.mod;
+  if (mod === 'tactics' || pz.motif || flMate(P, c)) return true;
+  const m = pvSan(fen, [P.best.uci], 1)[0];
+  return flForcing(m) && !!P.second && Core.epFor(P.ev, c) - Core.epFor(P.second.ev, c) >= 0.1;
+}
+// After your move (fen = position after it, rest = the line from the opponent's reply on): the next step
+// {reply, fen (your turn again), pv (from your next move)}, or null when the line stops here.
+function flNext(fen, rest, F) {
+  if (F.n >= FL.MAX || !rest || rest.length < 2) return null;
+  const b = new Chess(fen); if (b.isGameOver()) return null;
+  let r, m;
+  try { r = b.move(flUci(rest[0])); } catch { return null; }
+  if (b.isGameOver()) return null;
+  const fen1 = b.fen();
+  try { m = b.move(flUci(rest[1])); } catch { return null; }
+  if (!F.mate && !flForcing(m)) return null;
+  return { reply: r, fen: fen1, pv: rest.slice(1) };
+}
+const flPv = P => P.best.pv && P.best.pv[0] === P.best.uci ? P.best.pv : [P.best.uci];
+// Called by loadPuzzle: works out how many of your moves the line has (total), A.fl = null for one move.
+function flInit(A) {
+  A.fl = null;
+  const P = A.P;
+  if (FL.on && P && P.best && flEligible(A.pz, A.fen, P, A.color)) {
+    const F = { fen0: A.fen, n: 1, total: 1, ucis: [], mate: flMate(P, A.color), ev: P.best.ev || P.ev, shown: false };
+    const sim = { ...F };
+    let fen = A.fen, pv = flPv(P);
+    for (;;) {
+      const b = new Chess(fen);
+      try { b.move(flUci(pv[0])); } catch { break; }
+      const nx = flNext(b.fen(), pv.slice(1), sim); if (!nx) break;
+      sim.n++; fen = nx.fen; pv = nx.pv;
+    }
+    if (sim.n > 1) { F.total = sim.n; A.fl = F; $('tprompt').textContent = 'Find the whole line'; }
+  }
+  flRender(A);
+}
+function flRender(A) {
+  const el = $('tflprog'), F = A && A.fl;
+  el.hidden = !F;
+  if (!F) { el.innerHTML = ''; return; }
+  const line = lineText(F.fen0, F.ucis, 12);
+  el.innerHTML = `<b>${A.state === 'done' ? 'Line complete' : `Move ${F.n} of ${F.total}`}</b>${line ? `<span>${esc(line)}</span>` : ''}`;
+}
+// Called from tryMove when a move counts as solved (m = the chess.js move, the board shows it). Returns
+// false to let tryMove finish a one-move puzzle as before.
+function flSolved(A, m, top, shown) {
+  const F = A.fl; if (!F) return false;
+  if (F.n === 1 && !top) return false; // another good first move: a one-move puzzle, as before
+  F.ucis.push(m.from + m.to + (m.promotion || ''));
+  const nx = top ? flNext(A.cur, flPv(A.P).slice(1), F) : null;
+  if (nx) flReply(A, m, nx, shown); else flFinish(A, m, top, shown);
+  return true;
+}
+// Your move was right: the opponent's reply from the line plays after a short pause, then it's your turn.
+function flReply(A, m, nx, shown) {
+  const F = A.fl, key = A.pz.key;
+  A.state = 'checking'; A.sel = null; A.dots = [];
+  if (!shown) setTimeout(() => sfx('correct'), 150);
+  $('tfb').innerHTML = shown ? `The move was <b>${esc(m.san)}</b>. Keep going.` : `<span class="ok">Correct!</span> ${esc(m.san)}. Keep going.`;
+  flRender(A); renderTBoard(); renderTButtons();
+  setTimeout(() => {
+    if (TRAIN.active !== A || A.pz.key !== key || A.fl !== F || A.state !== 'checking') return;
+    const r = nx.reply;
+    F.ucis.push(r.from + r.to + (r.promotion || ''));
+    F.n++;
+    A.fen = A.cur = nx.fen; A.hl = [r.from, r.to]; A.arrows = []; A.sel = null; A.dots = [];
+    // the step's own position: the line's move is the answer, scored with the line's eval
+    A.P = { ev: F.ev, depth: 12, best: { uci: nx.pv[0], ev: F.ev, pv: nx.pv }, second: null };
+    A.state = 'play';
+    $('tside').innerHTML = `<span>${A.color === 'w' ? '○ White' : '● Black'} to move</span><span class="small">move ${+nx.fen.split(' ')[5] || 1}</span>`;
+    sfxSan(r.san, true);
+    $('tfb').innerHTML = `${A.color === 'w' ? 'Black' : 'White'} replied <b>${esc(r.san)}</b>. Find your next move.`;
+    flRender(A); renderTBoard(); renderTButtons();
+  }, FL.DELAY);
+}
+function flFinish(A, m, top, shown) {
+  const F = A.fl, mate = new Chess(A.cur).isCheckmate();
+  A.state = 'done'; markDone(true);
+  if (!shown) setTimeout(() => sfx('correct'), 150);
+  if (!top) A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
+  const bestSan = (pvSan(A.fen, [A.P.best.uci], 1)[0] || {}).san || A.P.best.uci;
+  const more = top && !mate ? lineText(A.cur, flPv(A.P).slice(1), 6) : '';
+  const help = A.tries || A.hint;
+  $('tfb').innerHTML = (shown ? `The move was <b>${esc(m.san)}</b>.`
+    : top ? `<span class="ok">${mate ? 'Checkmate!' : 'Solved!'}</span> You found the whole line${help ? ', with some help' : ''}.`
+    : `<span class="ok">Good move.</span> ${esc(m.san)} works too, so the line is done. The engine's choice was ${esc(bestSan)} (green arrow).`)
+    + (more ? `<br><span class="sub">The line goes on: ${esc(more)}</span>` : '')
+    + (help ? '<br><span class="sub">It comes back in a later session.</span>' : '');
+  flRender(A); renderTBoard(); renderTButtons();
+}
+// "Show the answer" on a later step: plays the move for you (not clean) and the line goes on.
+function flShow(A) {
+  if (!flStep(A) || A.state !== 'play') return false;
+  const b = new Chess(A.fen); let m;
+  try { m = b.move(flUci(A.P.best.uci)); } catch { return false; }
+  A.hint = true; A.fl.shown = true;
+  A.cur = b.fen(); A.hl = [m.from, m.to]; A.arrows = [{ uci: A.P.best.uci, color: GREEN }]; A.sel = null; A.dots = [];
+  sfxSan(m.san);
+  flSolved(A, m, true, true);
+  return true;
+}
+Object.assign(window.ChessCoach, { FL, startTraining });
 
 function renderReportGames() {
   const q = ($('rq').value || '').toLowerCase().trim();
