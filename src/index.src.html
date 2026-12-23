@@ -3588,6 +3588,7 @@ function rushPositions() {
   const seen = new Set(), out = [];
   for (const pz of [...Object.values(TRAIN.pool).flat(), ...TRAIN.by.values()]) {
     const d = pz && pzData(pz); if (!d || !d.P || !d.P.best || !d.fen) continue;
+    if (pz.mod === 'threat' || d.th || (pz.src && pz.src.th)) continue; // rush is about your own moves
     const k = d.fen.split(' ').slice(0, 4).join(' ');
     if (seen.has(k)) continue; seen.add(k);
     out.push({ key: pz.key, e: rushEase(pz, d) });
