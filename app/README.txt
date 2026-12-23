@@ -48,6 +48,18 @@ USE IT
      worked out ahead of time, so checking is instant). Positions you miss go on a retry
      list and come back the next day, then after 3, 7, 16 and 35 days until you know them.
      "Play it out vs Stockfish" continues any position against the engine.
+     Training modules include:
+       - Saving lost positions: find the toughest defence when you were losing, then
+         "Try to save it vs Stockfish" (hold on for 20 moves at a strength you pick).
+       - What did your move allow?: play your opponent's best reply to your mistakes.
+       - Tactics play out as whole lines: the opponent's reply comes automatically and
+         you find the next move (up to 3 moves; "Play out the whole line" turns it off).
+     "Puzzle rush" (under "Start today's training"): 3 or 5 minutes over your own
+     positions, three wrong answers end it, best scores are kept.
+     "Guess the move" (review, or "Guess" on a report game): replay your game and guess
+     each of your moves before you see it; the summary compares you with the game.
+     "Play out your key moments" (Conversion and Endgames tabs): winning positions you
+     didn't win and endgames you reached, to play again against Stockfish at your level.
   5. Learn: opening courses for a full repertoire: the London System or the Italian
      Game as White (with the Advance Variation against the Caro-Kann), the Caro-Kann
      against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
