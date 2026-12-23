@@ -618,6 +618,19 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lanurl{font-size:18px;word-break:break-all}.lancode{font-size:24px;letter-spacing:.15em;font-variant-numeric:tabular-nums}
 .playov{position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto;padding:24px 16px}
 .playcard{max-width:1100px;margin:0 auto}
+.rushbtn{width:100%;min-height:44px;font-weight:700}
+.rushtop{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.rushclock{font:800 60px/1 Archivo,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.rushclock.low{color:#d8352a}
+.rushsc{display:flex;gap:10px}.rushsc div{background:var(--panel2);border-radius:10px;padding:8px 14px;text-align:center;min-width:84px}
+.rushsc b{display:block;font:800 30px/1.1 Archivo,sans-serif}.rushsc span{font-size:12px;color:var(--mute)}
+.rushx i{font-style:normal;color:var(--line);margin:0 1px}.rushx i.on{color:#d8352a}
+.rushmodes{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.rushmodes .btn{min-width:180px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-height:72px}
+.rushmodes .btn span{font-size:13px;font-weight:400;opacity:.85}
+#rushend h3{margin:18px 0 0}
+.rushmiss{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:10px}
+.rushmiss>div{background:var(--panel2);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.rushmiss .board.mini{width:100%}
 .bwrap.noev{grid-template-columns:minmax(0,1fr)}.bwrap.noev .evbar{display:none}
 .plvl{display:flex;gap:8px;align-items:center}.plvl select{min-height:38px}
 .lmoves span.m{padding:0 5px;border-radius:5px}.lmoves span.m.on{background:var(--acc);color:#fff}
@@ -654,6 +667,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         </div>
         <div class="cstats" id="cstats"></div>
         <button class="btn go big" id="tstart">Start today's training</button>
+        <button class="btn rushbtn" id="rushbtn" disabled title="Timed: solve as many of your positions as you can">⚡ Puzzle rush <span class="small" id="rushbest"></span></button>
       </div>
       <div class="card sess">
         <div class="shead"><h2>Today's training</h2><span class="small" id="sesscount"></span></div>
@@ -903,6 +917,24 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="row" id="plbtns"></div>
       </div>
     </div>
+  </div>
+</section>
+
+<section id="rushov" class="playov" hidden aria-label="Puzzle rush">
+  <div class="card trainer playcard">
+    <div class="thead"><span class="chip">⚡ Puzzle rush</span><span class="small" id="rushmode"></span><button class="btn" id="rushexit">Close</button></div>
+    <div id="rushstart"></div>
+    <div class="tgrid" id="rushplay" hidden>
+      <div><div class="pbar" id="rushside"></div><div class="board tboard" id="rushboard"></div></div>
+      <div class="tpanel">
+        <div class="rushtop"><div class="rushclock" id="rushclock" aria-label="Time left">3:00</div>
+          <div class="rushsc"><div><b id="rushscore">0</b><span>solved</span></div><div><b class="rushx" id="rushstrikes"></b><span>strikes</span></div></div></div>
+        <h2 id="rushprompt"></h2>
+        <p class="sub">One try per position, no hints. Three wrong answers end the run.</p>
+        <div class="tfb" id="rushfb" aria-live="polite"></div>
+      </div>
+    </div>
+    <div id="rushend" hidden></div>
   </div>
 </section>
 
@@ -3020,6 +3052,7 @@ function renderSession() {
   const any = MODS.some(m => TRAIN.pool[m.k].length);
   $('tstart').disabled = !any;
   $('tstart').textContent = !any ? 'Nothing to practice yet' : tot && done >= tot ? 'Today is done: keep practicing' : done ? 'Continue training' : "Start today's training";
+  renderRush();
 }
 function renderTrainStats() {
   const D = TRAIN.data, el = $('trainstats');
@@ -3338,6 +3371,223 @@ $('retry').addEventListener('click', startRetry);
 $('tstart').addEventListener('click', () => startTraining(null));
 window.ChessCoach = { R, S, TRAIN, PRE }; // handle for tests and debugging
 
+// ---------- puzzle rush ----------
+// A timed run (3 or 5 minutes; three wrong answers end it early) over every trainer position, easiest first,
+// to train quick recognition and decisions (the report's Clock skill). It is separate practice: the daily
+// queue, solved positions and the retry list stay as they are (the end screen can add the misses to the retry
+// list). Answers are judged at once when possible: the top move or a mate; else a preloaded score (PRE); else a
+// quick search while the clock runs. Best scores per mode and the last 20 runs are saved in D.rush.
+const RUSH = { on: false, gen: 0, mode: 3, testSecs: 0, secs: 0, end: 0, timer: 0, list: [], k: 0, score: 0, strikes: 0, missed: [], cur: null, why: '', last: null };
+const RUSH_STRIKES = 3, RUSH_SHOW_MS = 1000, RUSH_NEXT_MS = 250;
+const rushDepth = () => APP ? 10 : 8; // the quick check when nothing was preloaded
+// How easy a position is to spot under time pressure: a big swing (your move lost a lot, so the right one stands
+// out), a single move that works (big gap to the second best), a tactical theme, a forcing best move (check or
+// capture), a short mate. Quiet small-margin positions and endgames (technique more than pattern) come later.
+function rushEase(pz, d) {
+  const P = d.P, c = d.fen.split(' ')[1];
+  let e = Math.min(60, pz.loss || 0);
+  if (P.second && P.second.ev && P.best.ev) e += Math.max(0, Core.epFor(P.best.ev, c) - Core.epFor(P.second.ev, c)) * 50;
+  if (pz.motif) e += 15;
+  try { const m = new Chess(d.fen).move({ from: P.best.uci.slice(0, 2), to: P.best.uci.slice(2, 4), promotion: P.best.uci[4] || 'q' }); if (/[+#x]/.test(m.san)) e += 10; } catch {}
+  const mt = P.ev && P.ev.mate; if (mt && (c === 'w' ? mt > 0 : mt < 0) && Math.abs(mt) <= 3) e += 10;
+  if (pz.mod === 'endgame') e -= 10; else if (pz.mod === 'opening') e -= 5;
+  return e;
+}
+// Every trainer position once (same position from several lists counts once), easiest first; neighbours in
+// groups of 5 are shuffled so runs differ a little.
+function rushPositions() {
+  const seen = new Set(), out = [];
+  for (const pz of [...Object.values(TRAIN.pool).flat(), ...TRAIN.by.values()]) {
+    const d = pz && pzData(pz); if (!d || !d.P || !d.P.best || !d.fen) continue;
+    const k = d.fen.split(' ').slice(0, 4).join(' ');
+    if (seen.has(k)) continue; seen.add(k);
+    out.push({ key: pz.key, e: rushEase(pz, d) });
+  }
+  out.sort((a, b) => b.e - a.e);
+  for (let i = 0; i < out.length; i += 5) {
+    const g = out.slice(i, i + 5);
+    for (let j = g.length - 1; j > 0; j--) { const r = Math.floor(Math.random() * (j + 1)); [g[j], g[r]] = [g[r], g[j]]; }
+    out.splice(i, g.length, ...g);
+  }
+  return out.map(x => x.key);
+}
+const rushBest = m => { const R0 = TRAIN.data && TRAIN.data.rush; return R0 ? m ? R0[m] || 0 : Math.max(R0[3] || 0, R0[5] || 0) : 0; };
+// The report's button (called from renderSession)
+function renderRush() {
+  const any = !!TRAIN.data && (TRAIN.by.size > 0 || Object.values(TRAIN.pool).some(l => l.length));
+  $('rushbtn').disabled = !any;
+  const b = rushBest();
+  $('rushbest').textContent = any && b ? `· Best: ${b}` : '';
+}
+// Where a position came from in a report game (also for retry-list copies, whose key starts with the game's).
+function rushGame(pz) {
+  let gid = pz.gid, i = pz.i;
+  if (!gid) { const m = /^(?:r:)?(.+)#(\d+)$/.exec(pz.base || pz.key); if (m) { gid = m[1]; i = +m[2]; } }
+  const G = gid && R.games.get(gid);
+  return G && G.game && G.game.fens[i] ? { gid, i, G } : null;
+}
+function rushShow(view) {
+  for (const k of ['start', 'play', 'end']) $('rush' + k).hidden = k !== view;
+}
+function openRush() {
+  if (!TRAIN.data) return;
+  if (RUSH.on) rushAbort();
+  const n = rushPositions().length; if (!n) return;
+  const D = TRAIN.data.rush || {}, runs = (D.runs || []).slice(-5).reverse();
+  $('rushmode').textContent = '';
+  $('rushstart').innerHTML = `<h2>How many can you solve?</h2><p class="sub">${n} position${n === 1 ? '' : 's'} from your games, the easier ones first. Find the best move quickly: one try each, no hints. Three wrong answers end the run.</p>`
+    + `<div class="rushmodes">${[3, 5].map(m => `<button class="btn${m === 3 ? ' go' : ''}" data-rushgo="${m}">${m} minutes<span>${rushBest(m) ? 'Best: ' + rushBest(m) : 'No run yet'}</span></button>`).join('')}</div>`
+    + (runs.length ? `<p class="small">Recent runs: ${runs.map(r => `${r.score} (${r.mode} min, ${esc(r.day)})`).join(' · ')}</p>` : '')
+    + `<p class="note">Practice only: your daily training and retry list stay as they are.</p>`;
+  rushShow('start');
+  $('rushov').hidden = false; document.body.style.overflow = 'hidden';
+}
+function closeRush() {
+  rushAbort();
+  $('rushov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : '';
+  renderRush();
+}
+function rushAbort() { RUSH.on = false; RUSH.gen++; clearInterval(RUSH.timer); RUSH.cur = null; }
+function startRush(mode) {
+  if (!TRAIN.data) return;
+  const list = rushPositions(); if (!list.length) return;
+  rushAbort();
+  Object.assign(RUSH, { on: true, mode, list, k: 0, score: 0, strikes: 0, missed: [], why: '', secs: RUSH.testSecs || mode * 60 });
+  RUSH.end = Date.now() + RUSH.secs * 1000;
+  $('rushmode').textContent = `${mode} minutes${rushBest(mode) ? ` · best ${rushBest(mode)}` : ''}`;
+  rushShow('play'); $('rushov').hidden = false; document.body.style.overflow = 'hidden';
+  sfx('start');
+  RUSH.timer = setInterval(rushTick, 100);
+  rushTick(); rushLoad();
+}
+function rushTick() {
+  if (!RUSH.on) return;
+  const left = Math.max(0, RUSH.end - Date.now()), s = left / 1000, el = $('rushclock');
+  el.textContent = s < 10 ? s.toFixed(1) : `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
+  el.classList.toggle('low', s < 10);
+  if (left <= 0) rushOver('time');
+}
+function rushStats() {
+  $('rushscore').textContent = RUSH.score;
+  $('rushstrikes').innerHTML = Array.from({ length: RUSH_STRIKES }, (_, k) => `<i class="${k < RUSH.strikes ? 'on' : ''}">✕</i>`).join('');
+}
+function rushLoad() {
+  if (!RUSH.on) return;
+  while (RUSH.k < RUSH.list.length && !puzzleOf(RUSH.list[RUSH.k])) RUSH.k++;
+  if (RUSH.k >= RUSH.list.length) return rushOver('all');
+  const pz = TRAIN.by.get(RUSH.list[RUSH.k]), d = pzData(pz), g = rushGame(pz);
+  const lm = g && g.i > 0 && g.G.game.moves[g.i - 1];
+  const color = d.fen.split(' ')[1];
+  RUSH.cur = { pz, key: pz.key, fen: d.fen, P: d.P, color, pos: d.fen, last: lm ? [lm.from, lm.to] : [], hl: lm ? [lm.from, lm.to] : [], sel: null, dots: [], arrows: [], state: 'play' };
+  const fm = +d.fen.split(' ')[5] || 1;
+  $('rushside').innerHTML = `<span>${color === 'w' ? '○ White' : '● Black'} to move</span><span class="small">position ${RUSH.k + 1}, move ${fm}</span>`;
+  $('rushprompt').textContent = color === 'w' ? 'White to move' : 'Black to move';
+  $('rushfb').textContent = '';
+  rushStats(); rushRender();
+  preloadQueue(RUSH.list.slice(RUSH.k, RUSH.k + 4)); // scores the replies ahead, for instant answers
+}
+function rushRender() {
+  const C = RUSH.cur; if (!C) return;
+  $('rushboard').innerHTML = boardHtml({ fen: C.pos, hl: C.hl, arrows: C.arrows, sel: C.sel, dots: C.dots }, C.color === 'b');
+}
+function rushNext() { if (!RUSH.on) return; RUSH.k++; rushLoad(); }
+// first non-null of several pending answers (a preloaded score still being worked out and a quick search)
+const firstOf = ps => new Promise(res => { let left = ps.length; ps.forEach(p => Promise.resolve(p).then(v => { if (v) res(v); else if (!--left) res(null); }, () => { if (!--left) res(null); })); });
+async function rushMove(from, to) {
+  const C = RUSH.cur, gen = RUSH.gen; if (!C || C.state !== 'play') return;
+  const b = new Chess(C.fen);
+  let m; try { m = b.move({ from, to, promotion: 'q' }); } catch { rushRender(); return; }
+  const uci = m.from + m.to + (m.promotion || ''), P = C.P, c = C.color;
+  C.pos = b.fen(); C.hl = [m.from, m.to]; C.state = 'checking';
+  sfxSan(m.san); rushRender();
+  let ok;
+  if (uci === P.best.uci || b.isCheckmate()) ok = true;
+  else {
+    let ev = P.second && P.second.uci === uci ? P.second.ev : b.isDraw() ? { cp: 0, draw: true } : null;
+    if (!ev) {
+      const pre = preGet(C.fen, trainDepth(P), uci);
+      if (pre && !pre.then) ev = pre;
+      else {
+        $('rushfb').textContent = 'Checking…';
+        ev = await firstOf(pre ? [pre, engineEval(C.fen, uci, rushDepth())] : [engineEval(C.fen, uci, rushDepth())]);
+      }
+    }
+    if (RUSH.gen !== gen || RUSH.cur !== C) return;
+    if (!ev) { $('rushfb').textContent = "Couldn't check that move: next one."; C.state = 'next'; setTimeout(() => { if (RUSH.gen === gen) rushNext(); }, RUSH_SHOW_MS); return; }
+    ok = (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100 < 2.5;
+  }
+  const bestSan = (pvSan(C.fen, [P.best.uci], 1)[0] || {}).san || P.best.uci;
+  if (ok) {
+    RUSH.score++; C.state = 'next'; rushStats();
+    setTimeout(() => sfx('correct'), 120);
+    $('rushfb').innerHTML = `<span class="ok">Correct.</span> ${esc(m.san)}`;
+    setTimeout(() => { if (RUSH.gen === gen) rushNext(); }, RUSH_NEXT_MS);
+    return;
+  }
+  RUSH.strikes++; C.state = 'show'; rushStats();
+  setTimeout(() => sfx('wrong'), 120);
+  const g = rushGame(C.pz);
+  RUSH.missed.push({ key: C.key, fen: C.fen, color: c, last: C.last, san: m.san, best: bestSan, gid: g ? g.gid : null, i: g ? g.i : null });
+  C.pos = C.fen; C.hl = C.last; C.arrows = [{ uci: P.best.uci, color: GREEN }, { uci, color: RED, w: .7 }];
+  $('rushfb').innerHTML = `<span class="no">Not it.</span> The move was <b>${esc(bestSan)}</b>.`;
+  rushRender();
+  setTimeout(() => { if (RUSH.gen !== gen) return; if (RUSH.strikes >= RUSH_STRIKES) rushOver('strikes'); else rushNext(); }, RUSH_SHOW_MS);
+}
+function rushOver(why) {
+  if (!RUSH.on) return;
+  rushAbort(); RUSH.why = why;
+  const D = TRAIN.data, mode = RUSH.mode, score = RUSH.score;
+  const R0 = D.rush = { runs: [], ...(D.rush || {}) };
+  const prev = R0[mode] || 0, best = score > prev;
+  if (best) R0[mode] = score;
+  R0.runs = (R0.runs || []).concat({ day: todayStr(), mode, score }).slice(-20);
+  saveTrain();
+  RUSH.last = { mode, score, best, prev, why, missed: RUSH.missed.slice() };
+  sfx('end');
+  renderRushEnd();
+}
+function renderRushEnd() {
+  const L = RUSH.last; if (!L) return;
+  const why = L.why === 'time' ? 'Time is up.' : L.why === 'strikes' ? 'Three strikes.' : 'You went through every position.';
+  const miss = L.missed.map((x, n) => `<div><div class="board mini">${boardHtml({ fen: x.fen, hl: x.last || [] }, x.color === 'b')}</div>`
+    + `<span class="small">${x.color === 'w' ? 'White' : 'Black'} to move. You played <b>${esc(x.san)}</b>, the move was <b>${esc(x.best)}</b>.</span>`
+    + (x.gid ? `<button class="btn" data-rushrev="${n}">Review</button>` : `<button class="btn" data-rushan="${n}">Analyze</button>`) + '</div>').join('');
+  $('rushmode').textContent = `${L.mode} minutes`;
+  $('rushend').innerHTML = `<div class="ts3"><div><b id="rushfinal">${L.score}</b><span>solved</span></div><div><b>${Math.max(L.score, L.prev)}</b><span>best, ${L.mode} minutes</span></div><div><b>${L.missed.length}</b><span>missed</span></div></div>`
+    + `<div class="tfb">${why} ${L.best && L.score ? '<span class="ok"><b>New best!</b></span>' : L.prev ? `Your best is ${L.prev}.` : ''}</div>`
+    + `<div class="row"><button class="btn go" data-rushgo="${L.mode}">Play again</button><button class="btn" data-rushgo="${L.mode === 3 ? 5 : 3}">Try ${L.mode === 3 ? 5 : 3} minutes</button>`
+    + (L.missed.length ? `<button class="btn" data-rushsrs="1">Add the missed ones to my retry list</button>` : '') + `<button class="btn" data-rushclose="1">Close</button></div>`
+    + (L.missed.length ? `<h3>Missed</h3><div class="rushmiss">${miss}</div>` : '');
+  rushShow('end');
+}
+$('rushov').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || t.disabled) return;
+  const L = RUSH.last;
+  if (t.id === 'rushexit' || t.dataset.rushclose) return closeRush();
+  if (t.dataset.rushgo) return startRush(+t.dataset.rushgo);
+  if (t.dataset.rushrev && L) { const x = L.missed[+t.dataset.rushrev]; closeRush(); return openInReview(x.gid, x.i, false); }
+  if (t.dataset.rushan && L) { const x = L.missed[+t.dataset.rushan]; closeRush(); return openAnalysis(x.fen); }
+  if (t.dataset.rushsrs && L) {
+    let n = 0;
+    for (const x of L.missed) { const pz = TRAIN.by.get(x.key); if (pz) { srsGrade(pz, false); n++; } }
+    saveTrain(); t.disabled = true; t.textContent = `Added ${n} to the retry list`;
+  }
+});
+$('rushboard').addEventListener('click', e => {
+  const C = RUSH.cur; if (!RUSH.on || !C || C.state !== 'play') return;
+  const el = e.target.closest('[data-sq]'); if (!el) return;
+  const sq = el.dataset.sq;
+  if (C.sel && C.dots.includes(sq)) { const from = C.sel; C.sel = null; C.dots = []; rushMove(from, sq); return; }
+  const b = new Chess(C.fen), p = b.get(sq);
+  if (p && p.color === b.turn() && sq !== C.sel) { C.sel = sq; C.dots = b.moves({ square: sq, verbose: true }).map(m => m.to); }
+  else { C.sel = null; C.dots = []; }
+  rushRender();
+});
+enableDrag($('rushboard'));
+$('rushbtn').addEventListener('click', openRush);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('rushov').hidden) closeRush(); });
+Object.assign(window.ChessCoach, { RUSH, startRush, openRush, rushPositions });
+
 function renderReportGames() {
   const q = ($('rq').value || '').toLowerCase().trim();
   const all = [...R.games.values()].map(g => g.sum).filter(Boolean).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -3391,7 +3641,7 @@ function openInReview(id, ply, better) {
 // report when one is open for this account, and announced in a notice with "Open review".
 const AUTO = { on: true, gen: 0, running: false, done: new Map(), last: 0, timer: 0 };
 const AUTO_EVERY = 5 * 60e3;
-function autoIdle() { return !S.busy && !PL.on && !TRAIN.active && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
+function autoIdle() { return !S.busy && !PL.on && !TRAIN.active && !RUSH.on && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
 function autoStatus(t) { $('autost').textContent = t; }
 async function autoTick() {
   clearTimeout(AUTO.timer); AUTO.timer = setTimeout(autoTick, AUTO_EVERY);
