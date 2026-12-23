@@ -736,7 +736,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
       </div>
       <div class="grid2">
         <div class="card"><h2>Wins that got away</h2><div class="wl" id="cthrown"></div></div>
-        <div class="card"><h2>Your best escapes</h2><div class="wl" id="ccome"></div></div>
+        <div class="card"><h2>Your best escapes</h2><div class="wl" id="ccome"></div><div id="cdef"></div></div>
       </div>
     </div>
 
@@ -2317,6 +2317,7 @@ const ICON = {
   mistakes: STROKE('<path d="M4 10a8 8 0 1 1 2.3 5.7"/><path d="M4 4v6h6"/>'),
   style: STROKE('<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>'),
   highlights: STROKE('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'),
+  defence: STROKE('<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 7.5v9"/>'),
 };
 const SKILL_ICON = { opening: ICON.openings, tactics: ICON.tactics, endgame: ICON.endgames, conversion: ICON.conversion, resource: ICON.resource, clock: ICON.clock };
 const SKILL_TAB = { opening: 'openings', tactics: 'tactics', endgame: 'endgames', conversion: 'conversion', resource: 'conversion', clock: 'clock' };
@@ -2746,6 +2747,9 @@ function renderConversion(s) {
   $('cup').innerHTML = cols(c.up, 'won', 'var(--acc)');
   $('cdown').innerHTML = cols(c.down, 'saved', '#5b8bb8');
   $('cthrown').innerHTML = c.thrown.length ? c.thrown.map(x => gameBtn({ ...x, result: 'loss' }, `you were up to ${fmtP(x.maxAdv)}`)).join('') : '<p class="empty">No winning positions lost. Well played.</p>';
+  const nd = (TRAIN.pool.defence || []).length;
+  $('cdef').innerHTML = `<p class="note">${nd ? `${nd} position${nd === 1 ? '' : 's'} from these games where you were losing and a tougher defence was there.` : 'No lost positions with a clearly tougher defence in these games yet.'}</p>`
+    + (nd ? `<button class="btn" data-train="defence" style="margin-top:8px">Train saving lost positions</button>` : '');
   $('ccome').innerHTML = c.comebacks.length ? c.comebacks.map(x => gameBtn(x, `${x.result === 'win' ? 'won' : 'drew'} from ${fmtP(x.minAdv)}`)).join('') : '<p class="empty">No saves from a lost position yet.</p>';
 }
 
@@ -2922,6 +2926,7 @@ const MODS = [
   { k: 'opening', n: 'Opening moments', d: 'Slips in the first 12 moves', per: 4, icon: ICON.openings },
   { k: 'endgame', n: 'Endgame moments', d: 'Errors once the pieces came off', per: 3, icon: ICON.endgames },
   { k: 'conversion', n: 'Winning positions', d: 'Mistakes you made while ahead', per: 3, icon: ICON.conversion },
+  { k: 'defence', n: 'Saving lost positions', d: 'Find the toughest defence when you were losing', per: 4, icon: ICON.defence },
 ];
 const TRAIN = { pool: {}, by: new Map(), data: null, key: '', active: null };
 const todayStr = () => Core.etDate(Date.now()); // training days turn over at midnight Eastern Time
@@ -2949,7 +2954,7 @@ function srsGrade(pz, clean) {
   if (!clean) {
     const d = e ? e.src : pzData(pz); if (!d) return;
     D.srs[base] = { box: 1, due: today + 1, misses: (e ? e.misses : 0) + 1,
-      src: e ? e.src : { fen: d.fen, P: slimP(d.P), color: d.color, opp: d.opp, date: d.date, san: pz.san, cls: pz.cls, loss: pz.loss, motif: pz.motif, mod: pz.mod } };
+      src: e ? e.src : { fen: d.fen, P: slimP(d.P), color: d.color, opp: d.opp, date: d.date, san: pz.san, cls: pz.cls, loss: pz.loss, motif: pz.motif, mod: pz.mod, pev: pz.pev } };
   } else if (e && e.due <= today) {
     e.box++;
     if (e.box > SRS_GAPS.length) { delete D.srs[base]; D.mastered = (D.mastered || 0) + 1; }
@@ -2962,12 +2967,101 @@ function addSrsPool() {
   TRAIN.pool.review = [];
   for (const [base, e] of Object.entries(D.srs || {})) {
     if (e.due > today && !(D.queue.review || []).includes('r:' + base)) continue;
-    const pz = { key: 'r:' + base, base, src: e.src, mod: 'review', motif: e.src.motif, loss: e.src.loss, cls: e.src.cls, san: e.src.san, gid: null };
+    const pz = { key: 'r:' + base, base, src: e.src, mod: 'review', motif: e.src.motif, loss: e.src.loss, cls: e.src.cls, san: e.src.san, gid: null, pev: e.src.pev };
     TRAIN.pool.review.push(pz); TRAIN.by.set(pz.key, pz);
   }
   TRAIN.pool.review.sort((a, b) => b.loss - a.loss);
 }
 function saveTrain() { if (TRAIN.data && TRAIN.key) Store.put('meta', TRAIN.key, TRAIN.data); }
+// ---------- training: saving lost positions (resourcefulness) ----------
+// Your own moves in positions where you were clearly worse (35% win chance or less), not forced, where the
+// engine's defence was clearly better than the move you played. Win chance is squeezed flat once you are
+// lost, so the gap is judged in pawns too: 1 pawn or more, a forced mate allowed (or a much faster one),
+// or 3% win chance or more. Biggest gap first. Positions another module already uses are skipped.
+const DEF = { lost: 0.35, gap: 100, wcGap: 3, close: 50, wc: 2.5, moves: 20, hold: -150 };
+// A score from colour c's side for comparing defences: centipawns capped at 15 pawns, then forced mates
+// (being mated later beats being mated sooner).
+function defVal(ev, c) {
+  const s = Core.subj(ev, c);
+  if (!s.mate) return Math.max(-1500, Math.min(1500, s.v));
+  return s.v > 0 ? 1600 + 400 / s.v : -1600 + 400 / s.v;
+}
+const matedIn = (ev, c) => { const s = Core.subj(ev, c); return s.mate && s.v < 0 ? -s.v : 0; };
+// how many moves sooner a mate may come and still count as the same defence: 1, or a fifth of a long mate
+const mateSlack = n => Math.max(1, Math.floor(n / 5));
+// Was the best move meaningfully better than the one played? wc = win chance lost, in %.
+function defMeaningful(best, played, c, wc) {
+  const bm = matedIn(best, c), pm = matedIn(played, c);
+  if (pm) return !bm || bm - pm > mateSlack(bm);
+  if (bm) return false;
+  return defVal(best, c) - defVal(played, c) >= DEF.gap || wc >= DEF.wcGap;
+}
+// Judge an answer: the best defence or one close to it in both win chance (2.5%) and eval (half a pawn;
+// against a forced mate: one that doesn't bring it more than mateSlack moves closer).
+function defJudge(P, ev, c) {
+  const best = P.best.ev || P.ev, wc = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100);
+  const b = Core.subj(best, c), p = Core.subj(ev, c), bm = matedIn(best, c), pm = matedIn(ev, c);
+  const gap = defVal(best, c) - defVal(ev, c);
+  let close;
+  if (p.mate && p.v > 0) close = true; // you found a mate
+  else if (bm) close = !pm || bm - pm <= mateSlack(bm);
+  else if (pm) close = false;
+  else if (b.mate && b.v > 0) close = true; // winning anyway: win chance decides
+  else close = gap <= DEF.close;
+  return { ok: close && wc < DEF.wc, wc, gap, bm, pm };
+}
+const isDef = pz => !!pz && (pz.mod === 'defence' || !!(pz.src && pz.src.mod === 'defence'));
+function addDefencePool() {
+  const used = new Set(TRAIN.by.keys()), out = [];
+  for (const [gid, G] of R.games) {
+    const sm = G.sum; if (!sm) continue;
+    for (const m of sm.moves) {
+      const key = gid + '#' + m.i;
+      if (used.has(key) || m.forced || m.cls === 'book') continue;
+      const P = G.pos[m.i], mv = G.game.moves[m.i];
+      if (!P || !P.best || !P.ev || !mv) continue;
+      const uci = mv.from + mv.to + (mv.promotion || '');
+      if (P.best.uci === uci || Core.epFor(P.ev, sm.color) > DEF.lost) continue;
+      const N = G.pos[m.i + 1], pev = P.second && P.second.uci === uci ? P.second.ev : N && N.ev;
+      if (!pev) continue;
+      const best = P.best.ev || P.ev, wc = Math.max(0, (Core.epFor(P.ev, sm.color) - Core.epFor(pev, sm.color)) * 100);
+      if (!defMeaningful(best, pev, sm.color, wc)) continue;
+      out.push({ key, gid, i: m.i, mod: 'defence', motif: null, loss: m.loss, cls: m.cls, san: m.san, pev, gap: defVal(best, sm.color) - defVal(pev, sm.color) });
+    }
+  }
+  out.sort((a, b) => b.gap - a.gap || b.loss - a.loss);
+  TRAIN.pool.defence = out;
+  out.forEach(pz => TRAIN.by.set(pz.key, pz));
+}
+// "You were 3.2 pawns down" / "facing mate in 4", from colour c's side
+function defStand(ev, c) {
+  const s = Core.subj(ev, c);
+  if (s.mate) return s.v < 0 ? `facing mate in ${-s.v}` : 'winning';
+  return s.v < 0 ? `about ${(-s.v / 100).toFixed(1)} pawns down` : 'level';
+}
+// What your move in the game did, for the trainer's context line
+function defWhy(P, pev, c) {
+  if (!pev) return 'which made it worse';
+  const best = P.best.ev || P.ev, bm = matedIn(best, c), pm = matedIn(pev, c);
+  if (pm && !bm) return `which allowed mate in ${pm}`;
+  if (pm) return `which let the mate come faster (mate in ${pm} instead of ${bm})`;
+  const g = (defVal(best, c) - defVal(pev, c)) / 100;
+  return g >= 0.1 ? `which made it about ${g.toFixed(1)} pawns worse` : 'which made it harder to hold';
+}
+// "Try to save it": play the position out against a weaker Stockfish. Saved = a draw or a win, or after
+// 20 of your moves Stockfish is no more than 1.5 pawns up. The tries are counted in the training data.
+function openHold(A) {
+  const key = TRAIN.key, me = A.color;
+  if (new Chess(A.fen).isGameOver()) return;
+  openPlay({ fen: A.fen, me, title: 'Save the position', mode: 'Save it',
+    ctx: `You were losing here as ${me === 'w' ? 'White' : 'Black'}. Play your defence and hold on for ${DEF.moves} moves: a draw, a win, or Stockfish no more than 1.5 pawns up counts as saved. Pick the strength you like.`,
+    goal: { type: 'hold', moves: DEF.moves, onDone(ok) {
+      const D = TRAIN.data; if (!D || TRAIN.key !== key) return;
+      D.hold = D.hold || { tries: 0, saved: 0 };
+      D.hold.tries++; if (ok) D.hold.saved++;
+      saveTrain();
+    } } });
+}
 function buildPools() {
   TRAIN.pool = {}; TRAIN.by = new Map();
   MODS.forEach(m => (TRAIN.pool[m.k] = []));
@@ -2987,6 +3081,7 @@ function buildPools() {
     }
   }
   for (const k in TRAIN.pool) TRAIN.pool[k].sort((a, b) => b.loss - a.loss);
+  addDefencePool();
   addSrsPool();
   ensureToday();
 }
@@ -3033,7 +3128,7 @@ function renderTrainStats() {
   const mx = Math.max(1, ...MODS.filter(m => m.k !== 'review').map(m => (byMod[m.k] || 0) + TRAIN.pool[m.k].filter(p => !D.solved[p.key]).length));
   el.innerHTML = `<div class="ts3"><div><b>${sol.length}</b><span>positions solved</span></div><div><b>${Math.round(first / sol.length * 100)}%</b><span>right first time</span></div><div><b>${streak}</b><span>day streak</span></div></div>`
     + MODS.filter(m => m.k !== 'review').map(m => { const n = byMod[m.k] || 0, left = TRAIN.pool[m.k].filter(p => !D.solved[p.key]).length; return hbar(m.n.replace('Learn from your ', '').replace(/^./, c => c.toUpperCase()), [[n / mx, 'var(--acc)', `${n} solved`]], `${n} / ${n + left}`); }).join('')
-    + `<p class="note">Solved out of the positions found in these games. Retry list: ${Object.keys(D.srs || {}).length} position${Object.keys(D.srs || {}).length === 1 ? '' : 's'}${D.mastered ? `, ${D.mastered} mastered` : ''}.</p>`;
+    + `<p class="note">Solved out of the positions found in these games. Retry list: ${Object.keys(D.srs || {}).length} position${Object.keys(D.srs || {}).length === 1 ? '' : 's'}${D.mastered ? `, ${D.mastered} mastered` : ''}.${D.hold && D.hold.tries ? ` Lost positions saved vs Stockfish: ${D.hold.saved} of ${D.hold.tries} tries.` : ''}</p>`;
 }
 
 function startTraining(mod) {
@@ -3073,9 +3168,12 @@ function loadPuzzle() {
   $('tmod').innerHTML = `<span class="tabico">${mod.icon}</span>${mod.n}`;
   $('tcount').textContent = `Position ${A.k + 1} of ${A.list.length}${A.extra ? ' · extra practice' : ''}`;
   $('tside').innerHTML = `<span>${A.color === 'w' ? '○ White' : '● Black'} to move</span><span class="small">move ${fm}</span>`;
-  $('tprompt').textContent = 'Find the best move';
+  A.def = isDef(pz);
+  $('tprompt').textContent = A.def ? 'Find the toughest defence' : 'Find the best move';
   const e = pz.base && TRAIN.data.srs[pz.base];
-  $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '') + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. You played <b>${esc(num + pz.san)}</b> here, ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance.`;
+  $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '') + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. `
+    + (A.def ? `You were losing here (${defStand(G.P.ev, A.color)}). You played <b>${esc(num + pz.san)}</b>, ${defWhy(G.P, pz.pev, A.color)}. Find the move that makes Stockfish work hardest.`
+      : `You played <b>${esc(num + pz.san)}</b> here, ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance.`);
   $('tfb').innerHTML = 'Click a piece, then the square to move it to.';
   renderTBoard(); renderTButtons();
   preloadQueue(A.list.slice(A.k, A.k + 3));
@@ -3088,7 +3186,7 @@ function renderTButtons() {
   const A = TRAIN.active, last = A.k >= A.list.length - 1;
   const b = (v, t, go) => `<button class="btn${go ? ' go' : ''}" data-tv="${v}">${t}</button>`;
   $('tbtns').innerHTML = A.state === 'done'
-    ? b('next', last ? 'Finish' : 'Next position ▶', true) + b('play', 'Play it out vs Stockfish')
+    ? b('next', last ? 'Finish' : 'Next position ▶', true) + (A.def ? b('hold', 'Try to save it vs Stockfish') : b('play', 'Play it out vs Stockfish'))
     : A.state === 'checking' ? '' : b('hint', A.hint ? 'Hint shown' : 'Hint') + b('show', 'Show the answer') + b('skip', 'Skip');
   const h = $('tbtns').querySelector('[data-tv=hint]'); if (h && A.hint) h.disabled = true;
 }
@@ -3229,7 +3327,7 @@ async function tryMove(from, to) {
   sfxSan(m.san);
   renderTBoard(); renderTButtons();
   const bestSan = (pvSan(A.fen, [P.best.uci], 1)[0] || {}).san || P.best.uci;
-  let ok = false, top = false, loss = null, cls = null;
+  let ok = false, top = false, loss = null, cls = null, J = null;
   if (uci === P.best.uci || b.isCheckmate()) { ok = true; top = true; }
   else {
     let ev = P.second && P.second.uci === uci ? P.second.ev : b.isDraw() || b.isStalemate() ? { cp: 0, draw: true } : null;
@@ -3244,18 +3342,25 @@ async function tryMove(from, to) {
       if (ev) preResolve(preEntry(A.fen, d), uci, ev);
     }
     if (TRAIN.active !== A || A.pz.key !== key) return;
-    if (ev) { loss = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100); ok = loss < 2.5; cls = ok ? null : Core.pointLossClass(P.ev, ev, c); }
+    if (ev && A.def) { J = defJudge(P, ev, c); ok = J.ok; loss = J.wc; }
+    else if (ev) { loss = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100); ok = loss < 2.5; cls = ok ? null : Core.pointLossClass(P.ev, ev, c); }
   }
   if (ok) {
     A.state = 'done'; markDone(true); setTimeout(() => sfx('correct'), 150);
     if (!top) A.arrows = [{ uci: P.best.uci, color: GREEN }];
     const line = lineText(A.fen, P.best.pv, 8);
-    $('tfb').innerHTML = top
+    $('tfb').innerHTML = A.def ? (top
+      ? `<span class="ok">Toughest defence!</span> ${esc(m.san)} is the engine's top move${A.tries ? ` (on try ${A.tries + 1})` : ''}.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}`
+      : `<span class="ok">Good defence:</span> ${esc(m.san)} holds on too. The engine's first choice was ${esc(bestSan)} (green arrow).`) : top
       ? `<span class="ok">Correct!</span> ${esc(m.san)} is the engine's top move${A.tries ? ` (on try ${A.tries + 1})` : ''}.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}`
       : `<span class="ok">Good move.</span> ${esc(m.san)} keeps your advantage too. The engine's first choice was ${esc(bestSan)} (green arrow).`;
   } else {
     A.tries++; setTimeout(() => sfx('wrong'), 150);
-    $('tfb').innerHTML = cls
+    const why = J && (J.pm && !J.bm ? `allows mate in ${J.pm}` : J.pm ? `gets mated faster (mate in ${J.pm} instead of ${J.bm})`
+      : J.gap >= 10 ? `loses faster (about −${(J.gap / 100).toFixed(1)} pawns more)` : `gives up more (−${J.wc.toFixed(0)}% win chance)`);
+    $('tfb').innerHTML = J
+      ? `<span class="no">Not quite:</span> ${esc(m.san)} ${why}. Try again${A.tries >= 2 && !A.hint ? ', or take a hint' : ''}.`
+      : cls
       ? `<span class="no">Not quite.</span> ${esc(m.san)} would be ${aOrAn(CL[cls].n.toLowerCase())} (−${loss.toFixed(0)}% win chance). Try again${A.tries >= 2 && !A.hint ? ', or take a hint' : ''}.`
       : `<span class="no">Not the move.</span> ${esc(m.san)} isn't what the engine found. Try again, or show the answer.`;
     setTimeout(() => { if (TRAIN.active !== A || A.pz.key !== key || A.state !== 'checking') return; A.cur = A.fen; A.hl = []; A.state = 'play'; renderTBoard(); renderTButtons(); }, 1100);
@@ -3294,12 +3399,13 @@ $('tbtns').addEventListener('click', e => {
     A.state = 'done'; markDone(false);
     A.cur = A.fen; A.hl = []; A.sel = null; A.dots = []; A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
     const bm = pvSan(A.fen, [A.P.best.uci], 1)[0], line = lineText(A.fen, A.P.best.pv, 8);
-    $('tfb').innerHTML = `The best move was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}<br><span class="sub">It comes back in a later session.</span>`;
+    $('tfb').innerHTML = `The ${A.def ? 'toughest defence' : 'best move'} was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}<br><span class="sub">It comes back in a later session.</span>`;
     renderTBoard(); renderTButtons();
   } else if (k === 'play') {
     const fen = A.cur || A.fen, me = A.color, over = new Chess(fen).isGameOver();
     if (!over) openPlay({ fen, me, title: 'Play it out', ctx: `Keep playing as ${me === 'w' ? 'White' : 'Black'} from the trainer position and finish the job against Stockfish.` });
-  } else if (k === 'skip' || k === 'next') { A.k++; loadPuzzle(); }
+  } else if (k === 'hold') openHold(A);
+  else if (k === 'skip' || k === 'next') { A.k++; loadPuzzle(); }
   else if (k === 'exit') exitTraining();
   else if (k === 'more') startTraining(null);
 });
@@ -3336,7 +3442,7 @@ async function startRetry() {
 }
 $('retry').addEventListener('click', startRetry);
 $('tstart').addEventListener('click', () => startTraining(null));
-window.ChessCoach = { R, S, TRAIN, PRE }; // handle for tests and debugging
+window.ChessCoach = { R, S, TRAIN, PRE, MODS, DEF: { ...DEF, val: defVal, judge: defJudge, meaningful: defMeaningful, isDef } }; // handle for tests and debugging
 
 function renderReportGames() {
   const q = ($('rq').value || '').toLowerCase().trim();
@@ -3612,19 +3718,21 @@ const LEVELS = [
   { n: 'Master', d: 14, rnd: 0, p2: 0 },
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
-const PL = { on: false, gen: 0, lvl: 4, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
+const PL = { on: false, gen: 0, lvl: 4, holdLvl: 1, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
 window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o); window.ChessCoach.SOUNDSETS = SOUNDSETS;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
 // o: {fen, me, title, ctx, goal: {type: 'mate'|'promote'|'draw', moves, onDone(ok)}, level}
 async function openPlay(o) {
-  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
+  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && LEVELS[sv.hold]) PL.holdLvl = sv.hold; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
     over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
   $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
-  PL.level = o.goal ? LEVELS.length - 1 : PL.lvl;
-  $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal;
-  $('plmode').textContent = o.goal ? 'Endgame drill' : 'Play vs Stockfish';
+  // a 'hold' goal (saving a lost position) plays a weaker Stockfish you can change; other goals play full strength
+  const hold = !!(o.goal && o.goal.type === 'hold');
+  PL.level = hold ? PL.holdLvl : o.goal ? LEVELS.length - 1 : PL.lvl;
+  $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal && !hold;
+  $('plmode').textContent = o.mode || (o.goal ? 'Endgame drill' : 'Play vs Stockfish');
   $('pltitle').textContent = o.title || 'Play it out';
   $('plctx').textContent = o.ctx || `You play ${PL.me === 'w' ? 'White' : 'Black'}. Pick a strength, then make your move.`;
   $('play').hidden = false; document.body.style.overflow = 'hidden';
@@ -3795,7 +3903,8 @@ function plCheck(m) {
   if (b.isCheckmate()) { plEnd(mine ? 'Checkmate. You win!' : 'Checkmate. Stockfish wins.', mine); return true; }
   if (b.isDraw()) {
     const why = b.isStalemate() ? 'Stalemate' : b.isInsufficientMaterial() ? 'Draw: not enough material to mate' : b.isThreefoldRepetition() ? 'Draw by repetition' : 'Draw by the 50-move rule';
-    plEnd(why + '.' + (g && g.type !== 'draw' ? ' The goal was to win.' : g ? ' You held the draw!' : ''), g ? g.type === 'draw' : null);
+    const held = !!g && (g.type === 'draw' || g.type === 'hold');
+    plEnd(why + '.' + (g && !held ? ' The goal was to win.' : g ? (g.type === 'hold' ? ' You saved it!' : ' You held the draw!') : ''), g ? held : null);
     return true;
   }
   return false;
@@ -3829,6 +3938,10 @@ async function plEngine(myMove) {
     const held = sv && !sv.mate && sv.v > -150;
     return plEnd(held ? `${g.moves} moves and still a draw. You held it!` : 'Stockfish is now winning. The drawing setup broke down somewhere.', held);
   }
+  if (g && g.type === 'hold' && PL.mine >= g.moves) {
+    const held = sv && (sv.mate ? sv.v > 0 : sv.v > DEF.hold);
+    return plEnd(held ? `${g.moves} moves and you are still in the game. Saved!` : `Stockfish is clearly winning now (${r ? Core.fmtEval(r.best.ev) : '?'}). Try again, or pick a weaker strength.`, !!held);
+  }
   if (g && g.type === 'promote' && PL.mine >= g.moves) return plEnd(`Out of moves: no promotion within ${g.moves}.`, false);
   const legal = b.moves({ verbose: true });
   let u = r ? r.best.uci : null;
@@ -3846,7 +3959,7 @@ function plPgn() {
   const b = new Chess(PL.start);
   for (const san of PL.b.history()) b.move(san);
   const me = 'You', sf = 'Stockfish (' + LEVELS[PL.level].n + ')';
-  b.setHeader('Event', PL.goal ? 'Endgame drill' : 'Practice game');
+  b.setHeader('Event', PL.goal && PL.goal.type === 'hold' ? 'Saving a lost position' : PL.goal ? 'Endgame drill' : 'Practice game');
   b.setHeader('White', PL.me === 'w' ? me : sf); b.setHeader('Black', PL.me === 'b' ? me : sf);
   b.setHeader('Date', Core.etDate(Date.now()).replace(/-/g, '.'));
   if (PL.start !== new Chess().fen()) { b.setHeader('SetUp', '1'); b.setHeader('FEN', PL.start); }
@@ -3888,8 +4001,12 @@ $('plbtns').addEventListener('click', async e => {
     await showTab('review'); analyze(); window.scrollTo(0, 0);
   }
 });
-const plSave = () => Store.put('meta', 'play', { level: PL.lvl, bar: PL.evOn, rate: PL.rateOn }).catch(() => {});
-$('pllevel').addEventListener('change', e => { PL.level = PL.lvl = +e.target.value; plSave(); renderPlay(); });
+const plSave = () => Store.put('meta', 'play', { level: PL.lvl, hold: PL.holdLvl, bar: PL.evOn, rate: PL.rateOn }).catch(() => {});
+$('pllevel').addEventListener('change', e => {
+  PL.level = +e.target.value;
+  if (PL.goal && PL.goal.type === 'hold') PL.holdLvl = PL.level; else PL.lvl = PL.level;
+  plSave(); renderPlay();
+});
 $('plevon').addEventListener('change', e => { PL.evOn = e.target.checked; PL.barFen = null; plSave(); renderPlay(); });
 $('plrate').addEventListener('change', e => {
   PL.rateOn = e.target.checked; plSave();
