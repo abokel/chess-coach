@@ -122,6 +122,7 @@ main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;grid-tem
     <button id="playhere" title="Play on from this position against Stockfish" disabled>♞ Play from here</button>
     <button id="anhere" title="Open this position on the analysis board" disabled>⌕ Analyze position</button>
     <button id="retry" title="Turn your mistakes in this game into practice positions" disabled>↻ Retry my mistakes</button>
+    <button id="guessbtn" title="Replay this game and guess each of your moves before you see it" disabled>? Guess the move</button><span class="small" id="guesslast"></span>
   </div>
   <div class="expl" id="expl" aria-live="polite"></div>
 </section>
@@ -948,6 +949,33 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
   </div>
 </section>
 
+<section id="guess" class="playov" hidden aria-label="Guess the move">
+<style>
+#guesslast{align-self:center;color:var(--mute)}
+.gsnw{white-space:nowrap}.gsfb .dot{width:24px;height:24px;font-size:12px;vertical-align:-6px;margin:0 2px}
+.gsrun{margin:10px 0 0;color:var(--mute);font-size:14px}.gsrun:empty{display:none}
+.gssum{display:grid;gap:10px;margin-top:8px}.gssum .big{font-size:20px}
+.gsstat{display:flex;gap:10px;flex-wrap:wrap}.gsstat span{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--panel2)}
+.gslist{display:grid;gap:6px}.gslist button{display:flex;gap:8px;align-items:center;flex-wrap:wrap;text-align:left;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:6px 10px;min-height:40px;font-size:14px;cursor:pointer}
+.gslist button:hover{border-color:var(--acc2)}.gslist .dot{width:20px;height:20px;font-size:10px}
+.gslist .up{color:var(--acc2);font-weight:700}.gslist .down{color:#d8352a;font-weight:700}
+</style>
+  <div class="card trainer playcard">
+    <div class="thead"><span class="chip">Guess the move</span><span class="small" id="gscount"></span><label class="small plvl" title="Also guess the opening book moves"><input type="checkbox" id="gsbook"> Start from move 1</label><button class="btn" id="gsexit">Stop</button></div>
+    <div class="tgrid">
+      <div><div class="pbar" id="gsside"></div><div class="board tboard" id="gsboard"></div></div>
+      <div class="tpanel">
+        <h2 id="gstitle"></h2>
+        <p class="sub" id="gsctx"></p>
+        <div class="tfb gsfb" id="gsfb" aria-live="polite"></div>
+        <p class="gsrun" id="gsrun"></p>
+        <div id="gssum"></div>
+        <div class="row" id="gsbtns"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="lanov" class="playov" hidden aria-label="Phone access">
   <div class="card lancard"><div class="phead"><h2>Use Chess Coach on your phone</h2><button class="btn" id="lanclose">Close</button></div><div id="lanbody"></div></div>
 </section>
@@ -1597,6 +1625,7 @@ function renderMoves() {
 function render() {
   renderBoard(); renderEval(); renderPlayers();
   $('playhere').disabled = !S.game; $('anhere').disabled = !S.game; $('retry').disabled = !S.game || S.busy || !S.res.length;
+  gsButton();
   if (S.game) { renderSummary(); renderGraph(); renderExpl(); renderMoves(); }
 }
 function go(p) {
@@ -3910,12 +3939,254 @@ function flShow(A) {
 }
 Object.assign(window.ChessCoach, { FL, startTraining });
 
+// ---------- guess the move ----------
+// Replay one of your analyzed games: the board stops before each of your moves and you guess it first. The
+// guess is judged like a review move (Core.pointLossClass on the eval after it, accuracy by Core.moveAccuracy),
+// then the game move and the reply are played. The engine's best and second moves and the game move already
+// have evals in the review's analysis; every other move is scored in the background while you think (the
+// trainer preload: /api/evalset in the program, Web Workers in the browser), else by one search.
+// History per game in meta/guess:<gameId> = {date, ts, acc, gameAcc, n, better, same, worse, runs[]}.
+const GS = { on: false, gen: 0, fromStart: false, optLoaded: false, hist: new Map(), btnGame: null, btnId: null, preTried: new Set(), preRunning: false };
+const GS_T = { show: 1300, back: 300, game: 800, reply: 700 }; // replay timing (ms)
+const GS_ERR = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+const GS_BIG = 9; // win chance (%) between guess and game that counts as much better or worse
+window.ChessCoach.GS = GS;
+function gsGameId() { return S.meta && S.meta.id ? S.meta.id : 'v:' + hashStr(S.game.startFen + S.game.uci.join(' ')); }
+const gsReady = () => !!S.game && !S.busy && S.res.length === S.game.moves.length && S.res.length > 0;
+const gsNum = i => { const p = S.game.fens[i].split(' '); return (+p[5] || 1) + (p[1] === 'w' ? '.' : '...'); };
+const gsPct = v => Math.round(v) + '%';
+// The positions to guess: your moves with an engine answer, not forced, from your first move out of the book
+// (or from move 1).
+function gsList(me, fromStart) {
+  const out = []; let open = fromStart;
+  S.res.forEach((r, i) => {
+    if (!r || r.color !== me) return;
+    if (r.cls !== 'book') open = true;
+    if (!open || r.forced || !S.pos[i] || !S.pos[i].best) return;
+    out.push(i);
+  });
+  return out;
+}
+// The review button and "Last time" next to it (called from render()).
+function gsButton() {
+  $('guessbtn').disabled = !gsReady();
+  if (!S.game) { $('guesslast').textContent = ''; return; }
+  if (GS.btnGame !== S.game) { GS.btnGame = S.game; GS.btnId = gsGameId(); gsLoadHist(GS.btnId); }
+  const h = GS.hist.get(GS.btnId);
+  $('guesslast').textContent = h && h.n ? `Last time: ${gsPct(h.acc)} vs ${gsPct(h.gameAcc)} in the game` : '';
+}
+async function gsLoadHist(id) {
+  if (GS.hist.has(id)) return;
+  const v = await Store.get('meta', 'guess:' + id).catch(() => null);
+  if (!GS.hist.has(id)) GS.hist.set(id, v || null);
+  if (GS.btnId === id) gsButton();
+}
+async function startGuess() {
+  if (!gsReady() || PL.on) return;
+  if (!GS.optLoaded) { GS.optLoaded = true; const o = await Store.get('meta', 'guessopt').catch(() => null); if (o) GS.fromStart = !!o.fromStart; }
+  const me = myColor(), list = gsList(me, GS.fromStart);
+  if (!list.length) return status(`No moves by ${me === 'w' ? 'White' : 'Black'} to guess in this game.`);
+  await stopPreload();
+  const h = S.game.headers || {};
+  Object.assign(GS, { on: true, gen: GS.gen + 1, me, list, k: 0, gid: gsGameId(), results: [], played: [], skipped: 0, state: 'play', i: list[0],
+    fen: S.game.fens[list[0]], sel: null, dots: [], arrows: [], hl: [], badge: null, msg: '', opp: (me === 'w' ? h.Black : h.White) || 'your opponent', preTried: new Set() });
+  $('gsbook').checked = GS.fromStart;
+  $('guess').hidden = false; document.body.style.overflow = 'hidden';
+  sfx('start');
+  gsShow(list[0]);
+}
+function closeGuess() {
+  if (GS.preRunning) PRE.gen++; // stop scoring moves nobody will guess
+  GS.on = false; GS.gen++; $('guess').hidden = true; document.body.style.overflow = '';
+  gsButton();
+}
+// The position before your move i, waiting for a guess.
+function gsShow(i) {
+  const mv = i > 0 ? S.game.moves[i - 1] : null;
+  Object.assign(GS, { i, fen: S.game.fens[i], hl: mv ? [mv.from, mv.to] : [], arrows: [], badge: null, sel: null, dots: [], state: 'play' });
+  gsRender(); gsPreload();
+}
+function gsRender() {
+  if (!GS.on) return;
+  const fin = GS.state === 'finished';
+  $('gsboard').innerHTML = boardHtml({ fen: GS.fen, hl: GS.hl, arrows: GS.arrows, sel: GS.sel, dots: GS.dots, badge: GS.badge }, GS.me === 'b');
+  $('gscount').textContent = fin ? '' : `Move ${Math.min(GS.k + 1, GS.list.length)} of ${GS.list.length}`;
+  $('gsside').innerHTML = `<span>${fin ? 'Done' : GS.state === 'play' ? 'Your move: what do you play?' : GS.state === 'checking' ? 'Checking your guess…' : GS.state === 'shown' ? 'Your guess' : 'The game goes on…'}</span><span class="small">vs ${esc(GS.opp)}</span>`;
+  if (!fin) {
+    $('gstitle').textContent = `${gsNum(GS.i)} What did you play here?`;
+    $('gsctx').textContent = `You are ${GS.me === 'w' ? 'White' : 'Black'}. Take your time and play the move you think is best. Then you see how it compares with the move you played.`;
+    const r = GS.results, n = r.length;
+    $('gsrun').textContent = n ? `So far: your guesses ${gsPct(r.reduce((s, x) => s + x.acc, 0) / n)}, the game ${gsPct(r.reduce((s, x) => s + x.gacc, 0) / n)} over ${n} move${n === 1 ? '' : 's'}.` : '';
+    $('gssum').innerHTML = '';
+  } else $('gsrun').textContent = '';
+  $('gsfb').innerHTML = GS.msg;
+  const bt = (v, t, go, dis) => `<button class="btn${go ? ' go' : ''}" data-gs="${v}"${dis ? ' disabled' : ''}>${t}</button>`;
+  $('gsbtns').innerHTML = fin ? bt('again', 'Guess again', true) + bt('close', 'Back to the game') : bt('skip', 'Skip', false, GS.state !== 'play') + bt('stop', 'Stop');
+  $('gsexit').textContent = fin ? 'Close' : 'Stop';
+}
+// Score every legal move of the current and the next position in the background (saved like trainer answers).
+async function gsPreload() {
+  if (GS.preRunning) return;
+  GS.preRunning = true;
+  const gen = PRE.gen, run = GS.gen;
+  try {
+    for (;;) {
+      if (!GS.on || GS.gen !== run || PRE.gen !== gen) break;
+      const i = [GS.list[GS.k], GS.list[GS.k + 1]].find(j => j != null && !GS.preTried.has(j));
+      if (i == null) break;
+      GS.preTried.add(i);
+      await preloadPos(S.game.fens[i], S.pos[i], gen);
+    }
+  } catch { /* a guess falls back to a search of its own */ } finally { GS.preRunning = false; }
+}
+// The scores known so far for the current position (for tests): {done, evs: {uci: ev}}
+GS.scores = () => {
+  const E = GS.on && PRE.mem.get(preKey(S.game.fens[GS.i], trainDepth(S.pos[GS.i])));
+  return { done: !!(E && E.done), evs: E ? Object.fromEntries(E.evs) : {} };
+};
+async function gsTry(from, to) {
+  if (!GS.on || GS.state !== 'play') return;
+  const i = GS.i, fen = S.game.fens[i], b = new Chess(fen);
+  let m; try { m = b.move({ from, to, promotion: 'q' }); } catch { gsRender(); return; }
+  const uci = m.from + m.to + (m.promotion || ''), P = S.pos[i], c = GS.me, gm = S.game.moves[i], gr = S.res[i], run = GS.gen;
+  Object.assign(GS, { state: 'checking', fen: b.fen(), hl: [m.from, m.to], sel: null, dots: [], arrows: [], badge: null });
+  sfxSan(m.san); gsRender();
+  let cls, loss;
+  if (uci === gr.uci) { cls = gr.cls; loss = gr.loss; }
+  else if (uci === P.best.uci || b.isCheckmate()) { cls = 'best'; loss = 0; }
+  else {
+    let ev = P.second && P.second.uci === uci ? P.second.ev : b.isDraw() ? { cp: 0, draw: true } : null;
+    const d = trainDepth(P);
+    if (!ev) {
+      ev = preGet(fen, d, uci);
+      if (ev && ev.then) { $('gsfb').textContent = 'Checking your guess with Stockfish…'; ev = await ev; }
+    }
+    if (!ev && GS.on && GS.gen === run) {
+      $('gsfb').textContent = 'Checking your guess with Stockfish…';
+      ev = await engineEval(fen, uci, d);
+      if (ev) preResolve(preEntry(fen, d), uci, ev);
+    }
+    if (!GS.on || GS.gen !== run || GS.i !== i) return;
+    if (!ev) {
+      Object.assign(GS, { state: 'play', fen, hl: i > 0 ? [S.game.moves[i - 1].from, S.game.moves[i - 1].to] : [], msg: 'Stockfish could not check that move. Try again, or skip this one.' });
+      return gsRender();
+    }
+    loss = Math.max(0, (Core.epFor(P.ev, c) - Core.epFor(ev, c)) * 100);
+    cls = Core.pointLossClass(P.ev, ev, c);
+  }
+  const acc = Core.moveAccuracy(loss / 100), diff = gr.loss - loss;
+  const bestSan = (pvSan(fen, [P.best.uci], 1)[0] || {}).san || P.best.uci;
+  const verdict = uci === gr.uci || Math.abs(diff) < 2 ? 'same' : diff > 0 ? 'better' : 'worse';
+  GS.results.push({ i, san: m.san, uci, cls, loss, acc, gsan: gm.san, gcls: gr.cls, gloss: gr.loss, gacc: gr.acc, bestSan, verdict });
+  const nm = k => `<span class="gsnw">(${dot(k)} ${CL[k].n})</span>`;
+  const isBest = uci === P.best.uci;
+  GS.msg = `Your guess: <b>${esc(m.san)}</b> ${nm(cls)}. `
+    + (uci === gr.uci ? 'That is the move you played in the game.' : `In the game you played <b>${esc(gm.san)}</b> ${nm(gr.cls)}.`)
+    + (isBest ? ' That was the best move.' : ` Best was <b>${esc(bestSan)}</b>.`)
+    + `<br><span class="${verdict === 'better' ? 'ok' : verdict === 'worse' ? 'no' : 'sub'}">${verdict === 'better' ? `Better than in the game (+${Math.round(diff)}% win chance).` : verdict === 'worse' ? `Worse than in the game (${Math.round(diff)}% win chance).` : 'As good as in the game.'}</span>`;
+  GS.state = 'shown'; GS.badge = { sq: m.to, cls };
+  if (!isBest) GS.arrows = [{ uci: P.best.uci, color: GREEN }];
+  setTimeout(() => sfx(GS_ERR.has(cls) ? 'wrong' : 'correct'), 150);
+  gsRender();
+  await gsWait(GS_T.show, run);
+  gsReplay(run);
+}
+const gsWait = (ms, run) => new Promise(res => setTimeout(() => res(GS.on && GS.gen === run), ms));
+// The game move and the moves up to your next guess (the opponent's reply), with sound and animation.
+async function gsReplay(run) {
+  const i = GS.i, g = S.game;
+  GS.state = 'replay';
+  if (GS.fen !== g.fens[i]) {
+    Object.assign(GS, { fen: g.fens[i], hl: i > 0 ? [g.moves[i - 1].from, g.moves[i - 1].to] : [], arrows: [], badge: null });
+    gsRender();
+    if (!await gsWait(GS_T.back, run)) return;
+  }
+  GS.k++;
+  const next = GS.list[GS.k], until = next != null ? next : Math.min(g.moves.length, i + 2);
+  for (let j = i; j < until; j++) {
+    const mv = g.moves[j];
+    Object.assign(GS, { fen: g.fens[j + 1], hl: [mv.from, mv.to], arrows: [], badge: j === i && S.res[j] ? { sq: mv.to, cls: S.res[j].cls } : null });
+    GS.played.push(j); sfxSan(mv.san, mv.color !== GS.me); gsRender();
+    if (!await gsWait(j === i ? GS_T.game : GS_T.reply, run)) return;
+  }
+  if (next == null) return gsFinish();
+  gsShow(next);
+}
+function gsSummary() {
+  const r = GS.results, n = r.length, avg = k => n ? r.reduce((s, x) => s + x[k], 0) / n : null;
+  return { n, acc: avg('acc'), gameAcc: avg('gacc'), better: r.filter(x => x.verdict === 'better').length,
+    same: r.filter(x => x.verdict === 'same').length, worse: r.filter(x => x.verdict === 'worse').length };
+}
+async function gsFinish() {
+  if (!GS.on) return;
+  GS.gen++; // a guess being checked or moves being replayed stop here
+  const sm = gsSummary(), r = GS.results;
+  if (!sm.n) return closeGuess();
+  GS.state = 'finished'; GS.sel = null; GS.dots = []; GS.arrows = []; GS.badge = null;
+  sfx('end');
+  const prev = GS.hist.get(GS.gid) || null;
+  const date = Core.etDate(Date.now());
+  const rec = { date, ts: Date.now(), acc: +sm.acc.toFixed(1), gameAcc: +sm.gameAcc.toFixed(1), n: sm.n, better: sm.better, same: sm.same, worse: sm.worse,
+    runs: [...((prev && prev.runs) || []), { date, acc: +sm.acc.toFixed(1), gameAcc: +sm.gameAcc.toFixed(1), n: sm.n }].slice(-10) };
+  GS.hist.set(GS.gid, rec); GS.saved = rec;
+  Store.put('meta', 'guess:' + GS.gid, rec).catch(() => {});
+  const big = r.filter(x => Math.abs(x.gloss - x.loss) >= GS_BIG);
+  const row = x => { const up = x.gloss > x.loss; return `<button data-gsi="${x.i}" title="See this move in the review"><span class="${up ? 'up' : 'down'}">${up ? 'Better' : 'Worse'}</span> ${esc(gsNum(x.i))} you guessed <b>${esc(x.san)}</b> ${dot(x.cls)} in the game <b>${esc(x.gsan)}</b> ${dot(x.gcls)}</button>`; };
+  $('gstitle').textContent = 'Your guesses';
+  $('gsctx').textContent = `${sm.n} move${sm.n === 1 ? '' : 's'} guessed${GS.skipped ? `, ${GS.skipped} skipped` : ''}${GS.k < GS.list.length ? ' (stopped early)' : ''}.`;
+  GS.msg = '';
+  gsRender();
+  $('gssum').innerHTML = `<div class="gssum"><div class="big">Your guesses: <b>${gsPct(sm.acc)}</b> accuracy. In the game: <b>${gsPct(sm.gameAcc)}</b> on the same moves.</div>`
+    + `<div class="gsstat"><span>Better than the game: <b>${sm.better}</b></span><span>Same: <b>${sm.same}</b></span><span>Worse: <b>${sm.worse}</b></span></div>`
+    + (prev && prev.n ? `<div class="small">Last time: ${gsPct(prev.acc)} vs ${gsPct(prev.gameAcc)} in the game.</div>` : '')
+    + (big.length ? `<h3 style="margin:6px 0 0;font-size:16px">Moves with a big difference</h3><div class="gslist">${big.map(row).join('')}</div>` : '<div class="small">No big differences between your guesses and the game.</div>')
+    + '</div>';
+}
+$('gsboard').addEventListener('click', e => {
+  if (!GS.on || GS.state !== 'play') return;
+  const el = e.target.closest('[data-sq]'); if (!el) return;
+  const sq = el.dataset.sq;
+  if (GS.sel && GS.dots.includes(sq)) { const from = GS.sel; GS.sel = null; GS.dots = []; gsTry(from, sq); return; }
+  const b = new Chess(GS.fen), p = b.get(sq);
+  if (p && p.color === b.turn() && sq !== GS.sel) { GS.sel = sq; GS.dots = b.moves({ square: sq, verbose: true }).map(m => m.to); }
+  else { GS.sel = null; GS.dots = []; }
+  gsRender();
+});
+enableDrag($('gsboard'));
+$('gsbtns').addEventListener('click', e => {
+  const v = e.target.closest('[data-gs]'); if (!v || !GS.on) return;
+  const k = v.dataset.gs;
+  if (k === 'skip' && GS.state === 'play') { GS.skipped++; GS.msg = ''; gsReplay(GS.gen); }
+  else if (k === 'stop') gsFinish();
+  else if (k === 'again') startGuess();
+  else if (k === 'close') closeGuess();
+});
+$('gssum').addEventListener('click', e => {
+  const b = e.target.closest('[data-gsi]'); if (!b) return;
+  closeGuess(); showTab('review'); showBetter(+b.dataset.gsi);
+  $('ptop').scrollIntoView({ block: 'start' });
+});
+$('gsexit').addEventListener('click', () => (GS.state === 'finished' ? closeGuess() : gsFinish()));
+$('gsbook').addEventListener('change', e => {
+  GS.fromStart = e.target.checked;
+  Store.put('meta', 'guessopt', { fromStart: GS.fromStart }).catch(() => {});
+  if (GS.on && GS.state !== 'finished') startGuess(); // start over with the new choice
+});
+$('guessbtn').addEventListener('click', startGuess);
+// From the report's Games tab: open the game in the review, then start.
+function guessFromReport(id) {
+  if (!R.games.get(id) || S.busy) return;
+  openInReview(id, 0);
+  startGuess();
+}
+window.ChessCoach.startGuess = startGuess;
+
 function renderReportGames() {
   const q = ($('rq').value || '').toLowerCase().trim();
   const all = [...R.games.values()].map(g => g.sum).filter(Boolean).sort((a, b) => (a.date < b.date ? 1 : -1));
   const list = q ? all.filter(g => [g.opp, g.opening, g.result, g.date, g.tc].join(' ').toLowerCase().includes(q)) : all;
   const shown = list.slice(0, 100);
-  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n"${g.ar ? ` title="${Core.AREAS.map(k => `${Core.AREA_NAME[k]}: ${g.ar[k] ?? '–'}`).join(' · ')}"` : ''}>${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button></td></tr>`).join('');
+  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n"${g.ar ? ` title="${Core.AREAS.map(k => `${Core.AREA_NAME[k]}: ${g.ar[k] ?? '–'}`).join(' · ')}"` : ''}>${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button> <button class="btn" data-guess="${esc(g.id)}" style="min-height:36px" title="Replay this game and guess your moves">Guess</button></td></tr>`).join('');
   $('rgnote').textContent = list.length > 100 ? `Showing 100 of ${list.length}. Filter to find others.` : '';
 }
 function drawTrend() {
@@ -3963,7 +4234,7 @@ function openInReview(id, ply, better) {
 // report when one is open for this account, and announced in a notice with "Open review".
 const AUTO = { on: true, gen: 0, running: false, done: new Map(), last: 0, timer: 0 };
 const AUTO_EVERY = 5 * 60e3;
-function autoIdle() { return !S.busy && !PL.on && !TRAIN.active && !RUSH.on && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
+function autoIdle() { return !S.busy && !PL.on && !GS.on && !TRAIN.active && !RUSH.on && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
 function autoStatus(t) { $('autost').textContent = t; }
 async function autoTick() {
   clearTimeout(AUTO.timer); AUTO.timer = setTimeout(autoTick, AUTO_EVERY);
@@ -5057,6 +5328,7 @@ else if (location.hash === '#learn' || location.hash === '#openings') showTab('l
 else loadCourse().then(learnBadge).catch(() => {});
 $('tab-report').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled) return;
+  if (t.dataset.guess) return guessFromReport(t.dataset.guess);
   if (t.dataset.g) return openInReview(t.dataset.g, t.dataset.p ? +t.dataset.p : 0, !!t.dataset.p);
   if (t.dataset.gp) return openInReview(t.dataset.gp, +t.dataset.p, false);
   if (t.dataset.hlf != null) { R.hlf = t.dataset.hlf; R.hlLim = 24; return renderHighlights(); }
