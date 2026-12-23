@@ -2355,6 +2355,7 @@ const ICON = {
   mistakes: STROKE('<path d="M4 10a8 8 0 1 1 2.3 5.7"/><path d="M4 4v6h6"/>'),
   style: STROKE('<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>'),
   highlights: STROKE('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'),
+  threat: STROKE('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
 };
 const SKILL_ICON = { opening: ICON.openings, tactics: ICON.tactics, endgame: ICON.endgames, conversion: ICON.conversion, resource: ICON.resource, clock: ICON.clock };
 const SKILL_TAB = { opening: 'openings', tactics: 'tactics', endgame: 'endgames', conversion: 'conversion', resource: 'conversion', clock: 'clock' };
@@ -2960,6 +2961,7 @@ const MODS = [
   { k: 'opening', n: 'Opening moments', d: 'Slips in the first 12 moves', per: 4, icon: ICON.openings },
   { k: 'endgame', n: 'Endgame moments', d: 'Errors once the pieces came off', per: 3, icon: ICON.endgames },
   { k: 'conversion', n: 'Winning positions', d: 'Mistakes you made while ahead', per: 3, icon: ICON.conversion },
+  { k: 'threat', n: 'What did your move allow?', d: "Play your opponent's best reply to your mistakes", per: 4, icon: ICON.threat },
 ];
 const TRAIN = { pool: {}, by: new Map(), data: null, key: '', active: null };
 const todayStr = () => Core.etDate(Date.now()); // training days turn over at midnight Eastern Time
@@ -2978,6 +2980,7 @@ const slimP = P => ({ ev: P.ev, depth: P.depth, best: P.best && { uci: P.best.uc
 // A trainer position: from a report game (gid + i) or self-contained (src).
 function pzData(pz) {
   if (pz.src) return pz.src;
+  if (pz.mod === 'threat') return threatData(pz);
   const G = R.games.get(pz.gid);
   if (!G || !G.sum || !G.pos[pz.i] || !G.pos[pz.i].best) return null;
   return { fen: G.game.fens[pz.i], P: G.pos[pz.i], color: G.sum.color, opp: G.sum.opp, date: G.sum.date };
@@ -2987,7 +2990,7 @@ function srsGrade(pz, clean) {
   if (!clean) {
     const d = e ? e.src : pzData(pz); if (!d) return;
     D.srs[base] = { box: 1, due: today + 1, misses: (e ? e.misses : 0) + 1,
-      src: e ? e.src : { fen: d.fen, P: slimP(d.P), color: d.color, opp: d.opp, date: d.date, san: pz.san, cls: pz.cls, loss: pz.loss, motif: pz.motif, mod: pz.mod } };
+      src: e ? e.src : { fen: d.fen, P: slimP(d.P), color: d.color, opp: d.opp, date: d.date, san: pz.san, cls: pz.cls, loss: pz.loss, motif: pz.motif, mod: pz.mod, th: d.th } };
   } else if (e && e.due <= today) {
     e.box++;
     if (e.box > SRS_GAPS.length) { delete D.srs[base]; D.mastered = (D.mastered || 0) + 1; }
@@ -3023,6 +3026,7 @@ function buildPools() {
       const pz = { key: gid + '#' + m.i, gid, i: m.i, mod, motif: c ? c.motif : null, loss: m.loss, cls: m.cls, san: m.san };
       TRAIN.pool[mod].push(pz); TRAIN.by.set(pz.key, pz);
     }
+    for (const pz of threatPool(gid, G)) { TRAIN.pool.threat.push(pz); TRAIN.by.set(pz.key, pz); }
   }
   for (const k in TRAIN.pool) TRAIN.pool[k].sort((a, b) => b.loss - a.loss);
   addSrsPool();
@@ -3105,7 +3109,9 @@ function loadPuzzle() {
   while (A.k < A.list.length && !puzzleOf(A.list[A.k])) A.k++;
   if (A.k >= A.list.length) return finishTraining();
   const pz = TRAIN.by.get(A.list[A.k]), G = pzData(pz);
-  Object.assign(A, { pz, fen: G.fen, P: G.P, color: G.color, tries: 0, hint: false, state: 'play', sel: null, dots: [], arrows: [], hl: [] });
+  // th: "what did your move allow" (you move your opponent's pieces; the board stays on your side)
+  const th = G.th || null, hl0 = th && th.last ? [th.last.slice(0, 2), th.last.slice(2, 4)] : [];
+  Object.assign(A, { pz, fen: G.fen, P: G.P, color: G.color, view: th ? th.view : G.color, th, hl0, tries: 0, hint: false, state: 'play', sel: null, dots: [], arrows: [], hl: hl0.slice() });
   A.cur = A.fen;
   const fm = +A.fen.split(' ')[5] || 1, num = fm + (A.color === 'w' ? '. ' : '… ');
   const mod = MODS.find(m => m.k === pz.mod);
@@ -3116,13 +3122,14 @@ function loadPuzzle() {
   const e = pz.base && TRAIN.data.srs[pz.base];
   $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '') + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. You played <b>${esc(num + pz.san)}</b> here, ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance.`;
   $('tfb').innerHTML = 'Click a piece, then the square to move it to.';
+  if (th) threatIntro(A, G, e);
   flInit(A);
   renderTBoard(); renderTButtons();
   preloadQueue(A.list.slice(A.k, A.k + 3));
 }
 function renderTBoard() {
   const A = TRAIN.active; if (!A) return;
-  $('tboard').innerHTML = boardHtml({ fen: A.cur, hl: A.hl, arrows: A.arrows, sel: A.sel, dots: A.dots }, A.color === 'b');
+  $('tboard').innerHTML = boardHtml({ fen: A.cur, hl: A.hl, arrows: A.arrows, sel: A.sel, dots: A.dots }, (A.view || A.color) === 'b');
 }
 function renderTButtons() {
   const A = TRAIN.active, last = A.k >= A.list.length - 1;
@@ -3139,6 +3146,71 @@ async function engineEval(fen, uci, depth) {
     const p = await engs[0].evalPos(fen, [uci], stm, depth);
     return p ? p.ev : null;
   } catch { return null; }
+}
+// ---------- trainer: what did your move allow ----------
+// Positions after one of your mistakes or blunders, where your opponent's best reply punishes it right
+// away (a mate, a check, a capture that wins material, or a theme from motifOf). You move your
+// opponent's pieces; the board stays on your side and your move is the last-move highlight.
+// A.color = the side to move (your opponent), so win chances are judged from their side; A.view = you.
+const THREAT_MIN = 10; // your move cost at least this much win chance (%)
+// Why the reply punishes: 'mate', 'fork', 'pin', 'free', 'check' or 'capture'; null if it's quiet.
+function threatTheme(fen, uci, prev) {
+  const b = new Chess(fen); let m;
+  try { m = b.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return null; }
+  if (b.isCheckmate()) return 'mate';
+  // taking back on the square you just captured on is only a trade, unless it wins more than you took
+  if (m.captured && prev && prev.captured && prev.to === m.to && Core.VAL[prev.captured] >= Core.VAL[m.captured]) return null;
+  const mo = Core.motifOf(fen, uci);
+  if (mo) return mo.motif;
+  if (b.inCheck()) return 'check';
+  if (m.captured && (Core.VAL[m.captured] > Core.VAL[m.piece] || !b.attackers(m.to, b.turn()).length)) return 'capture';
+  return null;
+}
+// What the puzzle shows about your move (self-contained, so it is kept in the retry list).
+function threatInfo(game, pos, i, view) {
+  const mv = game.moves[i], fen = game.fens[i], num = (+fen.split(' ')[5] || 1) + (view === 'w' ? '.' : '...');
+  const b = pos[i] && pos[i].best && pvSan(fen, [pos[i].best.uci], 1)[0];
+  return { view, last: mv.from + mv.to + (mv.promotion || ''), played: num + mv.san, better: b ? num + b.san : null };
+}
+function threatPool(gid, G) {
+  const sm = G.sum; if (!sm) return [];
+  if (G._thr && G._thr.sum === sm && G._thr.gid === gid) return G._thr.list; // buildPools runs on every report redraw
+  const list = [];
+  for (const m of sm.moves) {
+    if (!['mistake', 'blunder'].includes(m.cls) || !(m.loss >= THREAT_MIN)) continue;
+    const j = m.i + 1, N = G.pos[j], mv = G.game.moves[m.i], fen = G.game.fens[j];
+    if (!N || !N.best || !mv || !fen) continue;
+    const theme = threatTheme(fen, N.best.uci, mv);
+    if (!theme) continue;
+    list.push({ key: gid + '#' + m.i + 't', gid, i: m.i, mod: 'threat', motif: MOTIF_ONE[theme] ? theme : null, theme, loss: m.loss, cls: m.cls, san: m.san,
+      th: threatInfo(G.game, G.pos, m.i, sm.color) });
+  }
+  G._thr = { sum: sm, gid, list };
+  return list;
+}
+function threatData(pz) {
+  const G = R.games.get(pz.gid), j = pz.i + 1;
+  if (!G || !G.sum || !G.pos[j] || !G.pos[j].best || !G.game.fens[j]) return null;
+  return { fen: G.game.fens[j], P: G.pos[j], color: G.sum.color === 'w' ? 'b' : 'w', opp: G.sum.opp, date: G.sum.date, th: pz.th };
+}
+function threatIntro(A, G, e) {
+  const t = A.th, pz = A.pz, fm = +A.fen.split(' ')[5] || 1;
+  $('tside').innerHTML = `<span>${A.color === 'w' ? '○ White' : '● Black'} to move (your opponent)</span><span class="small">move ${fm}</span>`;
+  $('tprompt').textContent = `You played ${t.played}. What is your opponent's best reply?`;
+  $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '')
+    + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. ${esc(t.played)} was ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance. Move your opponent's pieces and find how they punish it.`;
+}
+function threatWhy(A) {
+  const t = A.th;
+  return `<br><span class="thwhy" style="font-weight:600">That's why ${esc(t.played)} was ${aOrAn(CL[A.pz.cls].n.toLowerCase())}.${t.better ? ` Better was ${esc(t.better)}.` : ''}</span>`;
+}
+function threatSolved(A, san, top, bestSan, line) {
+  return (top ? `<span class="ok">Correct!</span> ${esc(san)} is your opponent's best reply${A.tries ? ` (on try ${A.tries + 1})` : ''}.`
+    : `<span class="ok">Good move.</span> ${esc(san)} punishes it too. The engine's first choice was ${esc(bestSan)} (green arrow).`)
+    + (line ? `<br><span class="sub">The line: ${esc(line)}</span>` : '') + threatWhy(A);
+}
+function threatShown(A, bm, line) {
+  return `Your opponent's best reply was <b>${esc(bm)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}${threatWhy(A)}<br><span class="sub">It comes back in a later session.</span>`;
 }
 // ---------- trainer preloading ----------
 // A wrong (or different) answer needs one engine search to judge. To make that instant, every legal
@@ -3291,15 +3363,15 @@ async function tryMove(from, to) {
     A.state = 'done'; markDone(true); setTimeout(() => sfx('correct'), 150);
     if (!top) A.arrows = [{ uci: P.best.uci, color: GREEN }];
     const line = lineText(A.fen, P.best.pv, 8);
-    $('tfb').innerHTML = top
+    $('tfb').innerHTML = A.th ? threatSolved(A, m.san, top, bestSan, line) : top
       ? `<span class="ok">Correct!</span> ${esc(m.san)} is the engine's top move${A.tries ? ` (on try ${A.tries + 1})` : ''}.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}`
       : `<span class="ok">Good move.</span> ${esc(m.san)} keeps your advantage too. The engine's first choice was ${esc(bestSan)} (green arrow).`;
   } else {
     A.tries++; setTimeout(() => sfx('wrong'), 150);
     $('tfb').innerHTML = cls
-      ? `<span class="no">Not quite.</span> ${esc(m.san)} would be ${aOrAn(CL[cls].n.toLowerCase())} (−${loss.toFixed(0)}% win chance). Try again${A.tries >= 2 && !A.hint ? ', or take a hint' : ''}.`
+      ? `<span class="no">Not quite.</span> ${esc(m.san)} would be ${aOrAn(CL[cls].n.toLowerCase())}${A.th ? ' for your opponent' : ''} (−${loss.toFixed(0)}% win chance). Try again${A.tries >= 2 && !A.hint ? ', or take a hint' : ''}.`
       : `<span class="no">Not the move.</span> ${esc(m.san)} isn't what the engine found. Try again, or show the answer.`;
-    setTimeout(() => { if (TRAIN.active !== A || A.pz.key !== key || A.state !== 'checking') return; A.cur = A.fen; A.hl = []; A.state = 'play'; renderTBoard(); renderTButtons(); }, 1100);
+    setTimeout(() => { if (TRAIN.active !== A || A.pz.key !== key || A.state !== 'checking') return; A.cur = A.fen; A.hl = (A.hl0 || []).slice(); A.state = 'play'; renderTBoard(); renderTButtons(); }, 1100);
     return;
   }
   renderTBoard(); renderTButtons();
@@ -3329,18 +3401,19 @@ $('tbtns').addEventListener('click', e => {
   if (k === 'hint') {
     A.hint = true; A.hl = [A.P.best.uci.slice(0, 2)];
     const p = new Chess(A.fen).get(A.P.best.uci.slice(0, 2));
-    $('tfb').innerHTML = `Hint: look at your ${PNAME[p ? p.type : 'p']} on ${A.P.best.uci.slice(0, 2)}.${A.pz.motif && !flStep(A) ? ` There's ${MOTIF_ONE[A.pz.motif]} here.` : ''}`;
+    $('tfb').innerHTML = `Hint: look at ${A.th ? "your opponent's" : 'your'} ${PNAME[p ? p.type : 'p']} on ${A.P.best.uci.slice(0, 2)}.${A.pz.motif && !flStep(A) ? ` There's ${MOTIF_ONE[A.pz.motif]} here.` : ''}`;
     renderTBoard(); renderTButtons();
   } else if (k === 'show') {
     if (flShow(A)) return;
     A.state = 'done'; markDone(false);
-    A.cur = A.fen; A.hl = []; A.sel = null; A.dots = []; A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
+    A.cur = A.fen; A.hl = (A.hl0 || []).slice(); A.sel = null; A.dots = []; A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
     const bm = pvSan(A.fen, [A.P.best.uci], 1)[0], line = lineText(A.fen, A.P.best.pv, 8);
-    $('tfb').innerHTML = `The best move was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}<br><span class="sub">It comes back in a later session.</span>`;
+    if (A.th) $('tfb').innerHTML = threatShown(A, bm ? bm.san : A.P.best.uci, line);
+    else $('tfb').innerHTML = `The best move was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}<br><span class="sub">It comes back in a later session.</span>`;
     renderTBoard(); renderTButtons();
   } else if (k === 'play') {
-    const fen = A.cur || A.fen, me = A.color, over = new Chess(fen).isGameOver();
-    if (!over) openPlay({ fen, me, title: 'Play it out', ctx: `Keep playing as ${me === 'w' ? 'White' : 'Black'} from the trainer position and finish the job against Stockfish.` });
+    const fen = A.cur || A.fen, me = A.view || A.color, over = new Chess(fen).isGameOver();
+    if (!over) openPlay({ fen, me, title: 'Play it out', ctx: A.th ? `You play ${me === 'w' ? 'White' : 'Black'} again. See if you can hold on against Stockfish after the punishment.` : `Keep playing as ${me === 'w' ? 'White' : 'Black'} from the trainer position and finish the job against Stockfish.` });
   } else if (k === 'skip' || k === 'next') { A.k++; loadPuzzle(); }
   else if (k === 'exit') exitTraining();
   else if (k === 'more') startTraining(null);
@@ -3379,6 +3452,7 @@ async function startRetry() {
 $('retry').addEventListener('click', startRetry);
 $('tstart').addEventListener('click', () => startTraining(null));
 window.ChessCoach = { R, S, TRAIN, PRE }; // handle for tests and debugging
+window.ChessCoach.threatPool = threatPool;
 
 // ---------- puzzle rush ----------
 // A timed run (3 or 5 minutes; three wrong answers end it early) over every trainer position, easiest first,
@@ -3621,6 +3695,7 @@ const flMate = (P, c) => !!(P.best.ev && P.best.ev.mate !== undefined && Core.ep
 const flUci = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 function flEligible(pz, fen, P, c) {
   const mod = pz.mod === 'review' && pz.src ? pz.src.mod : pz.mod;
+  if (mod === 'threat' || mod === 'defence' || pz.th || (pz.src && pz.src.th)) return false; // one-move puzzles by design
   if (mod === 'tactics' || pz.motif || flMate(P, c)) return true;
   const m = pvSan(fen, [P.best.uci], 1)[0];
   return flForcing(m) && !!P.second && Core.epFor(P.ev, c) - Core.epFor(P.second.ev, c) >= 0.1;
