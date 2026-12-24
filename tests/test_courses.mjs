@@ -121,6 +121,12 @@ check(Courses.status(undefined, 1) === 'new', 'status: untouched line is new');
   check(R2.white.move === 'e4' && R2.white.course === 'italian' && R2.white.reply.key === 'e5' && /20%/.test(R2.white.why) && /88%/.test(R2.white.why), 'recommend: 1.e4 (they score 20% against it, 88% against 1.d4), Italian against their 1...e5 (' + R2.white.why + ')');
   check(R2.black[0].first === 'd4' && R2.black[0].course === 'vslondon' && /London/.test(R2.black[0].why), 'recommend: they play the London, so Beat the London (' + R2.black[0].why + ')');
   check(Courses.recommend({ n: 0 }) === null, 'recommend: no games, nothing');
+  // against 1.e4 they play the Scandinavian (and lose): 1.e4, with Vs the Scandinavian and others
+  const scan = [];
+  for (let k = 0; k < 4; k++) scan.push(G('s' + k, 'opp', '1-0', '1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5'));
+  for (let k = 0; k < 3; k++) scan.push(G('t' + k, 'opp', '0-1', '1.d4 d5 2.c4 e6'));
+  const R3 = Courses.recommend(Courses.prep('opp', scan, built, Chess));
+  check(R3.white.move === 'e4' && R3.white.course === 'scandw' && R3.white.reply.key === 'd5', 'recommend: against their Scandinavian, the course for it (' + R3.white.why + ')');
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

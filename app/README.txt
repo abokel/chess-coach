@@ -64,7 +64,8 @@ USE IT
      "Play out your key moments" (Conversion and Endgames tabs): winning positions you
      didn't win and endgames you reached, to play again against Stockfish at your level.
   5. Learn: opening courses for a full repertoire: the London System or the Italian
-     Game as White (with the Advance Variation against the Caro-Kann), the Caro-Kann
+     Game as White (with the Advance Variation against the Caro-Kann and a course
+     against the Scandinavian, Pirc, Alekhine and other replies to 1.e4), the Caro-Kann
      against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
      answer when White plays the London) and a course against the English, the Reti
      and other first moves. Each has a decision tree ("if they
