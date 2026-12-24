@@ -34,6 +34,7 @@ USE IT
      "Explain this game" writes up the whole game: where it turned, why each big
      mistake lost, what you should have played, and how to beat that opponent
      (scout them for which opening to play next time).
+     It can also download the game as an annotated PGN.
      While the program is open it checks for new games every 5 minutes and reviews
      them in the background; a notice pops up with "Open review" (turn it off with
      "Review new games automatically" under your game list).
@@ -43,6 +44,9 @@ USE IT
      conversion, the clock and your habits. "Best moves" lists every brilliant and great
      move you played; click one to open that game at that move. The Overview also shows
      your progress month by month (or week by week) and how you do against people vs bots.
+     "Why you lose" groups your losses by the move that lost them (a hanging piece, a
+     fork, a missed win, the clock...) with examples, and builds a plan for the week.
+     Each game in the Games tab has an Explain button.
      Games against chess.com bots aren't shared by chess.com, so download them as a .pgn
      (Share, PGN, Download) and use "Add games from a .pgn file". The Opponents filter at
      the top shows people only, bots only, or everyone.
@@ -64,19 +68,24 @@ USE IT
      "Play out your key moments" (Conversion and Endgames tabs): winning positions you
      didn't win and endgames you reached, to play again against Stockfish at your level.
   5. Learn: opening courses for a full repertoire: the London System or the Italian
-     Game as White (with the Advance Variation against the Caro-Kann), the Caro-Kann
+     Game as White (with the Advance Variation against the Caro-Kann and the
+     French, the Alapin against the Sicilian, and a course against the
+     Scandinavian, Pirc, Alekhine and other replies to 1.e4), the Caro-Kann
      against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
      answer when White plays the London) and a course against the English, the Reti
      and other first moves. Each has a decision tree ("if they
      play this, you play that"). Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
      With a report built, it also shows where your own games left the course.
-     Endgame drills (mates, king and pawn, Lucena, Philidor) are played against
-     full-strength Stockfish, and you can play a full game at 7 strength levels.
+     25 endgame drills in five sections (basic mates, king and pawn, rook endings,
+     queen vs pawn, minor pieces) are played against full-strength Stockfish; each
+     explains its technique before you start. You can also play a full game at 7
+     strength levels.
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
      It also recommends what to play: a first move as White and a defence as Black,
-     from how they score, plus tips on how to beat them.
+     from how they score, plus tips on how to beat them. "Prep sheet" puts it all on
+     one page to read on your phone before the game (copy it as text or print it).
      "Practice bots": after scouting a player, "Build the bot" analyzes some of their
      games and makes a bot that plays their openings (as often as they played them),
      makes mistakes about as often as they do, and leans to their style. Play it as

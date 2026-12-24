@@ -126,6 +126,20 @@ const Profile = (() => {
     const ar = arOf(color), oar = arOf(color === 'w' ? 'b' : 'w');
     const name = (Core.openingOf && Core.openingOf(game.fens)) || openingName(h, game.moves);
     const cc = meta.cc && meta.cc[color === 'w' ? 'white' : 'black'];
+    // why a loss was lost: the turning point's reason (whyOf), lost on time from a playable position, out of the
+    // opening already lost, or slowly outplayed (no single big error)
+    let why = null;
+    if (result === 'loss') {
+      const n = game.moves.length, last = positions[n], lastWp = last && last.ev ? pov(Core.winPct(last.ev)) : 0;
+      const t = turnOf(positions, res, color);
+      if (/time|timeout/i.test(term) && !/insufficient/i.test(term) && lastWp >= 35) why = { kind: 'time', i: n - 1 };
+      else if (t) {
+        let W = null; try { W = whyOf(game, positions, t.i, color, null, res[t.i]); } catch { /* no chess.js */ }
+        why = { kind: W ? W.kind : 'quiet', i: t.i, phase: phaseOf(game.fens[t.i]), low: clk && base ? clk[t.i] < base * 0.1 : null, loss: t.loss };
+      } else if (positions[24] && pov(Core.winPct(positions[24].ev)) < 30) why = { kind: 'opening', i: 23 };
+      else why = { kind: 'slip', i: null };
+      if (why.i != null && game.moves[why.i]) { why.san = game.moves[why.i].san; why.num = moveNum(game.fens[why.i]); }
+    }
     return {
       id: meta.id, url: meta.url || '', tc: meta.tc || '', date: ts && (meta.ts || h.UTCTime) ? Core.etDate(ts) : (h.UTCDate || h.Date || '').replace(/\./g, '-'),
       color, opp: color === 'w' ? h.Black : h.White, oppElo: color === 'w' ? h.BlackElo : h.WhiteElo,
@@ -137,7 +151,7 @@ const Profile = (() => {
       onTime: /time|timeout/i.test(term) && !/insufficient/i.test(term) ? result : null,
       tt: clk && base ? moves.some(m => m.low) : null,
       sty: styleOf(game, positions, res, color, clk, base, inc),
-      gr, ogr, grFix, ar, oar,
+      gr, ogr, grFix, ar, oar, why,
     };
   }
 
@@ -805,6 +819,35 @@ const Profile = (() => {
   }
 
 
+
+  // Why the losses were lost, over a report's summaries: each loss's `why` grouped by reason, biggest first,
+  // with advice, the trainer module that drills it, how many came in time trouble, by phase, and examples.
+  const REASONS = {
+    hang: { t: 'Left a piece hanging', d: 'A move left a piece unprotected or lost material to a simple capture. Before every move, check what your opponent can capture or check after it.', mod: 'threat' },
+    fork: { t: 'Walked into a fork', d: 'A move let a knight, pawn or queen attack two of your pieces at once. Watch for squares where an enemy piece would hit two targets, especially knight jumps.', mod: 'threat' },
+    pin: { t: 'Walked into a pin', d: 'A move let your opponent pin a piece to your king or queen. Keep the king and queen off open lines with an enemy bishop, rook or queen.', mod: 'threat' },
+    mate: { t: 'Missed a mating threat', d: 'A move allowed a checkmate or a forced mating attack. Look at every check your opponent has, and keep defenders near your king.', mod: 'threat' },
+    miss: { t: 'Missed a win', d: 'Your opponent blundered and you did not punish it, then the game turned against you. After each of their moves, ask what it left loose.', mod: 'tactics' },
+    quiet: { t: 'A positional error', d: 'No material went at once, but a move gave away the position: a weakened king, a bad trade, a lost square. Ask what your worst piece is and improve it.', mod: 'mistakes' },
+    time: { t: 'Lost on time in a playable position', d: 'The position was still fine when the clock ran out. Spend less time early on, and play simple, safe moves when the clock is low.', mod: null },
+    opening: { t: 'Came out of the opening lost', d: 'You were already clearly worse by move 12, without a single big blunder. Drilling your openings fixes this fastest.', mod: 'opening' },
+    slip: { t: 'Slowly outplayed', d: 'No single move lost the game: small errors added up. Long, calm games and endgame practice help here.', mod: 'endgame' },
+  };
+  function lossReasons(sums) {
+    const L = sums.filter(s => s && s.result === 'loss' && s.why);
+    const by = new Map();
+    for (const s of L) {
+      const k = s.why.kind, e = by.get(k) || { kind: k, ...REASONS[k], n: 0, low: 0, phases: { opening: 0, middlegame: 0, endgame: 0 }, games: [] };
+      e.n++; if (s.why.low) e.low++; if (s.why.phase) e.phases[s.why.phase]++;
+      e.games.push({ id: s.id, ts: s.ts, date: s.date, opp: s.opp, i: s.why.i, san: s.why.san || null, num: s.why.num || null, low: !!s.why.low });
+      by.set(k, e);
+    }
+    const reasons = [...by.values()].sort((a, b) => b.n - a.n).map(e => ({ ...e, share: e.n / L.length, games: e.games.sort((a, b) => (b.ts || 0) - (a.ts || 0)) }));
+    const tactic = reasons.filter(r => ['hang', 'fork', 'pin', 'mate'].includes(r.kind)).reduce((t, r) => t + r.n, 0);
+    const low = L.filter(s => s.why.low).length;
+    return { n: L.length, reasons, tactic, low, losses: sums.filter(s => s && s.result === 'loss').length };
+  }
+
   // ---------- explaining one game ----------
   // explainGame(game, positions, res, color, Chess) -> {story, phases, turn, moments, habits, opp} for the review's
   // "Explain this game" card: plain sentences built from the engine's numbers (no guessing): where it turned,
@@ -825,6 +868,87 @@ const Profile = (() => {
   const MOTIF_TXT = { fork: 'a fork', pin: 'a pin', free: 'which wins material for free', mate: 'checkmate' };
   const PNAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
   const evTxt = (ev, c) => { const s = Core.subj(ev, c); if (s.mate) return s.v > 0 ? `you mate in ${s.v}` : `you get mated in ${-s.v}`; const v = s.v / 100; return Math.abs(v) < 0.4 ? 'about equal' : `${v > 0 ? '+' : ''}${v.toFixed(1)} for you`; };
+
+  // Why move i (by color) went wrong, from the engine's numbers: {kind: mate|fork|pin|hang|quiet|miss, why (a
+  // sentence), better {san, line, why}, reply {san, num, line, motif, punished}}. r (optional) = the move's
+  // classification ({cls, before, after}); without it a move counts as a miss when the opponent's move just
+  // before lost 10%+ and the position before this move was 65%+.
+  function whyOf(game, positions, i, color, Chess, r) {
+    Chess = Chess || Core.chessClass();
+    const fen = game.fens[i], P = positions[i], Q = positions[i + 1], mv = game.moves[i];
+    if (!P || !P.best || !mv) return null;
+    const wp = k => Core.epFor(positions[k] && positions[k].ev, color) * 100;
+    const before = r ? r.before : wp(i), after = r ? r.after : wp(i + 1);
+    const best = sanLine(Chess, fen, P.best.pv && P.best.pv.length ? P.best.pv : [P.best.uci], 6);
+    const bmo = Core.motifOf(fen, P.best.uci), bGain = matOf(best.end, color) - matOf(fen, color);
+    const bs = Core.subj(P.best.ev, color);
+    const better = { san: best.sans[0] || P.best.uci, line: best.text,
+      why: bs.mate && bs.v > 0 ? `It mates in ${bs.v}.` : bmo && bmo.motif === 'fork' ? `It is a fork${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'pin' ? `It pins your opponent's ${PNAME[bmo.pinned] || 'piece'}${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'free' ? `It wins ${PNAME[bmo.won] ? 'a ' + PNAME[bmo.won] : 'material'} for free.` : bGain >= 2 ? `The line wins ${pts(bGain)}.` : `It keeps the position ${evTxt(P.best.ev, color)}.` };
+    const prevLoss = i >= 1 && positions[i - 1] ? (Core.epFor(positions[i - 1].ev, color === 'w' ? 'b' : 'w') - Core.epFor(positions[i].ev, color === 'w' ? 'b' : 'w')) * 100 : 0;
+    const miss = r ? r.cls === 'miss' : prevLoss >= 10 && before >= 65 && after < 60;
+    if (miss) {
+      const prev = game.moves[i - 1];
+      return { kind: 'miss', better, why: `Your opponent's ${prev ? moveNum(game.fens[i - 1]) + prev.san : 'last move'} was a mistake, and ${better.san} punished it. ${mv.san} let them off the hook (your win chance went from ${Math.round(before)}% to ${Math.round(after)}%).` };
+    }
+    if (!Q || !Q.best || i + 1 >= game.fens.length) return { kind: 'quiet', better, why: `It lost ${Math.round(before - after)}% win chance.` };
+    const rl = sanLine(Chess, game.fens[i + 1], Q.best.pv && Q.best.pv.length ? Q.best.pv : [Q.best.uci], 6);
+    const rmo = Core.motifOf(game.fens[i + 1], Q.best.uci), loss = matOf(game.fens[i + 1], color) - matOf(rl.end, color);
+    const qs = Core.subj(Q.ev, color), reply = rl.sans[0] || Q.best.uci, rnum = moveNum(game.fens[i + 1]);
+    const played = game.moves[i + 1], punished = played ? (played.from + played.to + (played.promotion || '')) === Q.best.uci : null;
+    let why, kind;
+    if (qs.mate && qs.v < 0) { why = qs.v === -1 ? `It allows mate in one: ${rl.text}.` : `It allows a forced mate in ${-qs.v}: ${rl.text}.`; kind = 'mate'; }
+    else if (rmo && rmo.motif === 'mate') { why = `It allows ${rnum}${reply}, checkmate.`; kind = 'mate'; }
+    else if (rmo && rmo.motif === 'fork') { why = `It allows ${rnum}${reply}, a fork${loss >= 1 ? ` that wins ${pts(loss)}` : ''}: ${rl.text}.`; kind = 'fork'; }
+    else if (rmo && rmo.motif === 'pin') { why = `It allows ${rnum}${reply}, pinning your ${PNAME[rmo.pinned] || 'piece'}${loss >= 1 ? `, and you lose ${pts(loss)}` : ''}: ${rl.text}.`; kind = 'pin'; }
+    else if (rmo && rmo.motif === 'free') { why = `It leaves your ${PNAME[rmo.won] || 'piece'} unprotected: ${rnum}${reply} takes it.`; kind = 'hang'; }
+    else if (loss >= 2) { why = `After ${rnum}${reply} you lose ${pts(loss)}: ${rl.text}.`; kind = 'hang'; }
+    else { why = `No material goes, but your position gets worse (${Math.round(before)}% to ${Math.round(after)}% win chance). Their best reply is ${rnum}${reply}: ${rl.text}.`; kind = 'quiet'; }
+    if (punished === false && played) why += ` Your opponent missed it and played ${rnum}${played.san}.`;
+    else if (punished) why += ' Your opponent found it.';
+    return { kind, why, better, reply: { san: reply, num: rnum, line: rl.text, motif: rmo && rmo.motif, punished } };
+  }
+
+  // The game as an annotated PGN: review labels as NAGs, the eval after every move ([%eval]), and for every
+  // mistake, miss and blunder (both sides) a comment with why it went wrong and the better line as a variation.
+  const NAG = { brilliant: '$3', great: '$1', inaccuracy: '$6', mistake: '$2', miss: '$2', blunder: '$4' };
+  function annotatePgn(game, positions, res, color, Chess) {
+    Chess = Chess || Core.chessClass();
+    const h = { ...(game.headers || {}) }; h.Annotator = 'Chess Coach (Stockfish)';
+    const evs = ev => !ev ? null : ev.mate !== undefined ? (ev.mate === 0 ? null : '#' + ev.mate) : (ev.cp / 100).toFixed(2);
+    const esc = t => String(t).replace(/[{}]/g, '');
+    let out = Object.entries(h).map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join('\n') + '\n\n', need = true;
+    game.moves.forEach((mv, i) => {
+      const f = game.fens[i].split(' '), r = res[i] || {}, white = f[1] === 'w';
+      out += white ? `${f[5]}. ` : need ? `${f[5]}... ` : '';
+      out += mv.san + (NAG[r.cls] ? ' ' + NAG[r.cls] : '');
+      need = false;
+      const parts = [], e = evs(positions[i + 1] && positions[i + 1].ev);
+      if (e) parts.push(`[%eval ${e}]`);
+      let vari = '';
+      if (['mistake', 'miss', 'blunder'].includes(r.cls) && positions[i] && positions[i].best) {
+        const W = whyOf(game, positions, i, r.color || (white ? 'w' : 'b'), Chess, r);
+        if (W) {
+          const label = r.cls[0].toUpperCase() + r.cls.slice(1), mine = (r.color || (white ? 'w' : 'b')) === color;
+          parts.push(mine ? `${label}. ${W.why.replace(/^It /, mv.san + ' ')} Better was ${W.better.san}. ${W.better.why}` : `${label} by your opponent. Better was ${W.better.san}.`);
+          if (W.better.line) vari = ` (${W.better.line})`;
+        }
+      }
+      if (parts.length) { out += ` {${esc(parts.join(' '))}}`; need = true; }
+      if (vari) { out += vari; need = true; }
+      out += ' ';
+    });
+    return out + (h.Result || '*') + '\n';
+  }
+  // The turning point of a game for color: the costliest move (10%+ lost) after which they never got back to 50%.
+  function turnOf(positions, res, color) {
+    let turn = null;
+    res.forEach((r, i) => {
+      if (r.color !== color || r.loss < 10) return;
+      const back = positions.slice(i + 2).some(p => p && Core.epFor(p.ev, color) * 100 >= 50);
+      if (!back && (!turn || r.loss > turn.loss)) turn = { i, loss: r.loss, before: r.before, after: r.after };
+    });
+    return turn;
+  }
   function explainGame(game, positions, res, color, Chess) {
     const opp = color === 'w' ? 'b' : 'w', h = game.headers || {}, n = game.moves.length;
     const wp = i => Core.epFor(positions[i] && positions[i].ev, color) * 100;
@@ -842,52 +966,18 @@ const Profile = (() => {
     });
     const phases = ['opening', 'middlegame', 'endgame'].map(k => { const f = e => ({ n: e.n, acc: e.n ? e.acc / e.n : null, err: e.err, bl: e.bl }); return { ph: k, me: f(ph[color + k]), opp: f(ph[opp + k]) }; }).filter(x => x.me.n || x.opp.n);
     // the turning point: your costliest move after which you never got back to 50%
-    let turn = null;
-    res.forEach((r, i) => {
-      if (r.color !== color || r.loss < 10) return;
-      const after = wp(i + 1), back = positions.slice(i + 1).some((p, k) => p && Core.epFor(p.ev, color) * 100 >= 50 && k > 0);
-      if (!back && (!turn || r.loss > turn.loss)) turn = { i, san: game.moves[i].san, num: moveNum(game.fens[i]), loss: r.loss, before: wp(i), after };
-    });
+    const t0 = turnOf(positions, res, color);
+    const turn = t0 && { i: t0.i, san: game.moves[t0.i].san, num: moveNum(game.fens[t0.i]), loss: t0.loss, before: wp(t0.i), after: wp(t0.i + 1) };
     // key moments: your mistakes, blunders and misses, the five costliest, in game order
     const pick = res.map((r, i) => ({ r, i })).filter(x => x.r.color === color && ['mistake', 'blunder', 'miss'].includes(x.r.cls) && positions[x.i] && positions[x.i].best)
       .sort((a, b) => b.r.loss - a.r.loss).slice(0, 5).sort((a, b) => a.i - b.i);
     const kinds = { hang: 0, tactic: 0, mate: 0, miss: 0, quiet: 0 };
     const moments = pick.map(({ r, i }) => {
-      const fen = game.fens[i], P = positions[i], Q = positions[i + 1], mv = game.moves[i];
-      const best = sanLine(Chess, fen, P.best.pv && P.best.pv.length ? P.best.pv : [P.best.uci], 6);
-      const bmo = Core.motifOf(fen, P.best.uci), bGain = matOf(best.end, color) - matOf(fen, color);
-      const m = { i, num: moveNum(fen), san: mv.san, cls: r.cls, loss: r.loss, before: r.before, after: r.after, kind: r.cls === 'miss' ? 'miss' : 'error' };
-      // what the better move does
-      const bs = Core.subj(P.best.ev, color);
-      m.better = { san: best.sans[0] || P.best.uci, line: best.text,
-        why: bs.mate && bs.v > 0 ? `It mates in ${bs.v}.` : bmo && bmo.motif === 'fork' ? `It is a fork${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'pin' ? `It pins your opponent's ${PNAME[bmo.pinned] || 'piece'}${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'free' ? `It wins ${PNAME[bmo.won] ? 'a ' + PNAME[bmo.won] : 'material'} for free.` : bGain >= 2 ? `The line wins ${pts(bGain)}.` : `It keeps the position ${evTxt(P.best.ev, color)}.` };
-      if (m.kind === 'miss') {
-        kinds.miss++;
-        const prev = game.moves[i - 1];
-        m.why = `Your opponent's ${prev ? moveNum(game.fens[i - 1]) + prev.san : 'last move'} was a mistake, and ${m.better.san} punished it. ${mv.san} let them off the hook (your win chance went from ${Math.round(r.before)}% to ${Math.round(r.after)}%).`;
-        return m;
-      }
-      // what your move allowed: their best reply, its theme, the material their line wins
-      if (Q && Q.best && i + 1 < game.fens.length) {
-        const rl = sanLine(Chess, game.fens[i + 1], Q.best.pv && Q.best.pv.length ? Q.best.pv : [Q.best.uci], 6);
-        const rmo = Core.motifOf(game.fens[i + 1], Q.best.uci), loss = matOf(game.fens[i + 1], color) - matOf(rl.end, color);
-        const qs = Core.subj(Q.ev, color), reply = rl.sans[0] || Q.best.uci, rnum = moveNum(game.fens[i + 1]);
-        const played = game.moves[i + 1], punished = played ? played.uci === Q.best.uci || (played.from + played.to + (played.promotion || '')) === Q.best.uci : null;
-        m.reply = { san: reply, num: rnum, line: rl.text, motif: rmo && rmo.motif, punished };
-        let why;
-        if (qs.mate && qs.v < 0) { why = qs.v === -1 ? `It allows mate in one: ${rl.text}.` : `It allows a forced mate in ${-qs.v}: ${rl.text}.`; kinds.mate++; }
-        else if (rmo && rmo.motif === 'mate') { why = `It allows ${rnum}${reply}, checkmate.`; kinds.mate++; }
-        else if (rmo && rmo.motif === 'fork') { why = `It allows ${rnum}${reply}, a fork${loss >= 1 ? ` that wins ${pts(loss)}` : ''}: ${rl.text}.`; kinds.tactic++; }
-        else if (rmo && rmo.motif === 'pin') { why = `It allows ${rnum}${reply}, pinning your ${PNAME[rmo.pinned] || 'piece'}${loss >= 1 ? `, and you lose ${pts(loss)}` : ''}: ${rl.text}.`; kinds.tactic++; }
-        else if (rmo && rmo.motif === 'free') { why = `It leaves your ${PNAME[rmo.won] || 'piece'} unprotected: ${rnum}${reply} takes it.`; kinds.hang++; }
-        else if (loss >= 2) { why = `After ${rnum}${reply} you lose ${pts(loss)}: ${rl.text}.`; kinds.hang++; }
-        else { why = `No material goes, but your position gets worse (${Math.round(r.before)}% to ${Math.round(r.after)}% win chance). Their best reply is ${rnum}${reply}: ${rl.text}.`; kinds.quiet++; }
-        if (punished === false && played) why += ` Your opponent missed it and played ${rnum}${played.san}.`;
-        else if (punished) why += ' Your opponent found it.';
-        m.why = why;
-      } else m.why = `It lost ${Math.round(r.loss)}% win chance.`;
-      return m;
-    });
+      const W = whyOf(game, positions, i, color, Chess, r);
+      if (!W) return null;
+      kinds[W.kind === 'fork' || W.kind === 'pin' ? 'tactic' : W.kind]++;
+      return { i, num: moveNum(game.fens[i]), san: game.moves[i].san, cls: r.cls, loss: r.loss, before: r.before, after: r.after, kind: W.kind === 'miss' ? 'miss' : 'error', reason: W.kind, why: W.why, better: W.better, reply: W.reply };
+    }).filter(Boolean);
     // habits: what the errors have in common
     const habits = [];
     if (kinds.hang + kinds.tactic + kinds.mate >= 2) habits.push(`${kinds.hang + kinds.tactic + kinds.mate} of your errors gave your opponent a tactic or a free piece. Before each move, look at every check and capture your opponent would have after it.`);
@@ -941,6 +1031,6 @@ const Profile = (() => {
     return out;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL, botBook, persona, botBookMove, botPick, BIN, explainGame, beatTips, matOf };
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL, botBook, persona, botBookMove, botPick, BIN, explainGame, beatTips, matOf, whyOf, turnOf, lossReasons, REASONS, annotatePgn };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;
