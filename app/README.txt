@@ -74,7 +74,8 @@ USE IT
      against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
      answer when White plays the London), a course against the other systems after
      1.d4 d5 (the Jobava London, the Veresov, the Blackmar-Diemer Gambit, 2.Bg5, the
-     Colle and Stonewall, and the rare second moves) and a course against the
+     Colle and Stonewall, and the rare second moves), a course against the
+     Torre, Colle and Catalan setups after 1.d4 d5 2.Nf3 and a course against the
      English, the Reti and other first moves. Each has a decision tree ("if they
      play this, you play that"). Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
