@@ -5017,7 +5017,9 @@ const Courses = (() => {
   // What to play against a scouted player (P = prep()): a first move as White, a defence as Black against their
   // usual first moves (your courses first), from their scores in these games. Pure and engine-free.
   // -> {white: {move, course, why, reply}, black: [{first, share, course, why}]}
-  const WHITE_FOR = { e5: 'italian', c6: 'carow' };
+  // your White course against each reply to 1.e4 (the 1.e4 course for everything else); only courses that exist
+  const WHITE_FOR = { e5: 'italian', c6: 'carow', c5: 'alapin', e6: 'frenchw' };
+  const has = id => LIST.some(c => c.id === id);
   function recommend(P) {
     if (!P || !P.n) return null;
     const pc = x => Math.round(x * 100) + '%', sum = l => l.reduce((t, m) => t + m.n, 0), pts = l => l.reduce((t, m) => t + m.score * m.n, 0);
@@ -5025,7 +5027,7 @@ const Courses = (() => {
     // as White: 1.e4 or 1.d4, by how they score as Black against each
     const side = (mv, list) => { const n = sum(list); return { mv, n, score: n ? pts(list) / n : null, top: list[0] || null }; };
     const E = side('e4', P.first.e4), D = side('d4', P.first.d4);
-    const courseFor = S => S.mv === 'd4' ? 'london' : S.top ? WHITE_FOR[S.top.key] || null : null;
+    const courseFor = S => { if (S.mv === 'd4') return 'london'; if (!S.top) return null; const id = WHITE_FOR[S.top.key] || 'scandw'; return has(id) ? id : null; };
     let pick, why;
     if (E.n >= 3 && D.n >= 3 && Math.abs(E.score - D.score) >= 0.1) {
       pick = E.score < D.score ? E : D; const o = pick === E ? D : E;
