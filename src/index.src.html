@@ -42,18 +42,19 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .exm{display:grid;grid-template-columns:180px 1fr;gap:14px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:var(--panel2)}.exm .board.mini{width:180px}.exm h4{margin:0 0 4px;font-size:16px}.exm .ln{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute)}
 .extips{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.extips div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}.extips b{display:block;margin-bottom:4px}
 .extab{border-collapse:collapse;margin-top:8px}.extab th,.extab td{padding:4px 10px;text-align:left;border-bottom:1px solid var(--line)}
-.exrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:8px}.exrec>div{border:1px solid var(--acc);border-radius:10px;padding:10px 12px;background:var(--panel2)}.exrec .mv{font-size:22px;font-weight:800;margin:2px 0 6px}
+.exrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:8px}.exrec>div{border:1px solid var(--acc);border-radius:10px;padding:10px 12px;background:var(--panel2)}.exrec .mv{font-size:22px;font-weight:800;margin:2px 0 6px}.exrec>div{display:flex;flex-direction:column;gap:4px;min-width:0}.exrec .mv{margin:0}.exrec p{margin:2px 0}
+.recbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:4px}.recline b{font-weight:700}.recalso{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-top:1px solid var(--line);margin-top:8px;padding-top:8px}.recalso>.small{flex:1 1 100%}.btn.recsm{font-size:13px;font-weight:500;background:none;padding:0 10px;max-width:100%;white-space:normal;text-align:left}
 @media(max-width:600px){.exm{grid-template-columns:1fr}.exm .board.mini{width:100%;max-width:260px}}.bkcard h3{margin:14px 0 6px;font-size:16px}.bkcard .row{gap:10px;flex-wrap:wrap}
 .pscard{max-width:760px;margin:0 auto}.pscard h3{margin:0 0 8px;font-size:18px}.pscard p{line-height:1.5;margin:6px 0}.psite{margin:-4px 0 10px}
 .psmeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.psmeta div{background:var(--panel2);border-radius:10px;padding:8px 12px}.psmeta b{display:block;font:800 22px/1.2 Archivo,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.psmeta span{font-size:13px;color:var(--mute)}
 .pssec{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
-.psplay{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.pspick{border:2px solid var(--acc);border-radius:12px;padding:10px 14px;background:var(--panel2);display:flex;flex-direction:column;gap:4px}.pspick .btn{margin-top:auto;align-self:flex-start}
+.psplay{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.pspick{border:2px solid var(--acc);border-radius:12px;padding:10px 14px;background:var(--panel2);display:flex;flex-direction:column;gap:4px}.pspick .btn{align-self:flex-start}
 .psmv{font:800 28px/1.15 Archivo,sans-serif}.pscourse{font-weight:700}
 .pslist{margin:4px 0;padding-left:20px}.pslist li{margin:6px 0;line-height:1.45}.pstag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-right:4px;white-space:nowrap}
 .psrev{display:grid;gap:8px}.psrev>div{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2)}.psrev>div>span{display:flex;flex-direction:column;min-width:0}.psrev .btn{flex:none;min-width:88px}
 .psbtns{gap:10px;flex-wrap:wrap}.psfoot{border-top:1px solid var(--line);margin-top:16px;padding-top:12px;gap:10px;flex-wrap:wrap}.psfoot .btn{min-height:44px;font-weight:500}
 #pstext{width:100%;margin-top:10px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
-@media(max-width:600px){.psplay,.psmeta{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.psplay{grid-template-columns:minmax(0,1fr)}.psbtns .btn{flex:1 1 100%}.pspick .btn{align-self:stretch}.psrev>div{padding:6px 6px 6px 10px}.psrev .btn{min-width:76px}#psov{padding:12px 8px}.pscard{padding:14px 12px}}
+@media(max-width:600px){.psplay,.psmeta{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.psplay{grid-template-columns:minmax(0,1fr)}.psbtns .btn{flex:1 1 100%}.pspick .btn{align-self:stretch}.recbtns .btn{flex:1 1 auto}.psrev>div{padding:6px 6px 6px 10px}.psrev .btn{min-width:76px}#psov{padding:12px 8px}.pscard{padding:14px 12px}}
 @media print{html.psopen body>:not(#psov){display:none!important}html.psopen #psov{position:static;overflow:visible;padding:0;background:#fff;color:#000}html.psopen #psov .btn,html.psopen #pstext,html.psopen #psmsg{display:none!important}html.psopen body{overflow:visible!important}html.psopen #psov *{color:#000!important;background:transparent!important;border-color:#999!important}.pscard{border:0;box-shadow:none;max-width:none}.pssec{break-inside:avoid}}
 .bksum{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2);margin:10px 0}
 </style>
@@ -4487,14 +4488,22 @@ function tipsInput(name, persona, P) {
 }
 const tipsHtml = T => T.length ? `<div class="extips">${T.map(x => `<div><b>${esc(x.t)}</b><span class="small">${esc(x.d)}</span></div>`).join('')}</div>` : '';
 const courseName = id => (Courses.LIST.find(c => c.id === id) || {}).name || id;
-// "What to play" boxes from Courses.recommend; data-popen opens a course
-function recHtml(R, user) {
+// "What to play" cards from Courses.recommend, shared by the prep card, the prep sheet (sheet = true: .pspick cards)
+// and Explain this game: per recommendation the side, the course, why, "Open course" (data-popen) and "Drill this
+// line" (data-pline + data-pcourse -> prepDrill: the course line their games follow furthest), and the `also`
+// courses as smaller links
+function recHtml(R, user, sheet) {
   if (!R) return '';
-  const w = R.white, btn = id => id ? `<button class="btn" data-popen="${id}">Open the ${esc(courseName(id))} course</button>` : '';
-  let h = `<div class="exrec"><div><span class="small">As White against ${esc(user)}</span><div class="mv">1.${esc(w.move)}${w.course ? ` <span class="small">(${esc(courseName(w.course))})</span>` : ''}</div><p class="small">${esc(w.why)}</p>${btn(w.course)}</div>`;
-  if (R.black.length) h += `<div><span class="small">As Black against ${esc(user)}</span>${R.black.map(b => `<div class="mv">vs 1.${esc(b.first)}: ${esc(courseName(b.course))}</div><p class="small">${esc(b.why)}</p>${btn(b.course)}`).join('')}</div>`;
-  else h += `<div><span class="small">As Black</span><p class="small">There are too few of their games as White to say what they open with.</p></div>`;
-  return h + '</div>';
+  const cls = sheet ? 'pspick' : 'rcard', mvc = sheet ? 'psmv' : 'mv';
+  const btns = (id, line) => id ? `<div class="recbtns"><button class="btn" data-popen="${esc(id)}">Open course</button>${line ? `<button class="btn go" data-pline="${esc(line.id)}" data-pcourse="${esc(id)}" title="${esc(line.name)}">Drill this line</button>` : ''}</div>` : '';
+  const lineTxt = line => line ? `<p class="small recline">Line to drill: <b>${esc(line.name)}</b>${line.n && line.path.length >= 2 ? ` (${line.n === 1 ? 'one of their games reached' : `${line.n} of their games reached`} ${esc(prepMoves(line.path))})` : ''}</p>` : '';
+  const also = list => (list || []).map(a => `<div class="recalso"><span class="small">${esc(a.why)}</span><button class="btn recsm" data-popen="${esc(a.course)}">Open ${esc(courseName(a.course))}</button>${a.line ? `<button class="btn recsm" data-pline="${esc(a.line.id)}" data-pcourse="${esc(a.course)}" title="${esc(a.line.name)}">Drill ${esc(a.line.name)}</button>` : ''}</div>`).join('');
+  const card = (head, big, sub, x) => `<div class="${cls}"><span class="small">${head}</span><div class="${mvc}">${big}</div>${sub ? `<div class="pscourse">${sub}</div>` : ''}<p class="small">${esc(x.why)}</p>${lineTxt(x.course && x.line)}${btns(x.course, x.line)}${also(x.also)}</div>`;
+  const w = R.white;
+  let h = card(sheet ? 'As White' : `As White against ${esc(user)}`, `1.${esc(w.move)}`, w.course ? esc(courseName(w.course)) : '', w);
+  if (R.black.length) h += R.black.map(b => card(`As Black vs 1.${esc(b.first)}`, b.course ? esc(courseName(b.course)) : 'No course yet', '', b)).join('');
+  else h += `<div class="${cls}"><span class="small">As Black</span><p class="small">There are too few of their games as White to say what they open with.</p></div>`;
+  return `<div class="${sheet ? 'psplay' : 'exrec'}">${h}</div>`;
 }
 async function openCourseFrom(id) {
   $('exov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : '';
@@ -4523,7 +4532,7 @@ function prepReview(c) {
   const B = LEARN.built.get(c.id);
   return [...byLine.values()].sort((a, b) => b.n - a.n).slice(0, 4).map(r => { const Ln = B && B.byId.get(r.line); return { ...r, name: Ln ? Ln.name : r.line }; });
 }
-function prepMoves(path) { return path.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : i === 1 ? '1...' : '') + s).join(' ').replace(/(\d+\.) /g, '$1'); }
+function prepMoves(path) { return path.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s).join(' '); }
 function renderPrep() {
   const { P, user } = PREP.res; if (!P.n) return $('prepout').innerHTML = '';
   const pc = (a, b) => Math.round(a / Math.max(1, b) * 100) + '%';
@@ -4620,17 +4629,9 @@ function prepSheetData(persona) {
 }
 const psGames = n => `${n} game${n === 1 ? '' : 's'}`;
 function prepSheetHtml(D) {
-  const R = D.R, btn = id => id ? `<button class="btn" data-popen="${esc(id)}">Open the ${esc(courseName(id))} course</button>` : '';
   const meta = [[D.rec, 'won-drawn-lost'], [D.n, 'games'], D.tcCat ? (D.clock ? [D.clock, `usual time control (${D.tcCat})`] : [D.tcCat, 'usual time control']) : null, D.rating ? [D.rating.elo, `rating${D.rating.tc ? ' (' + D.rating.tc + ')' : ''}`] : null].filter(Boolean);
   let h = `<p class="small psite">${esc(D.siteName)} · from their last ${psGames(D.n)}</p><div class="psmeta">${meta.map(([v, k]) => `<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
-  h += `<section class="pssec"><h3>Play this</h3><div class="psplay">`;
-  if (R) {
-    const w = R.white;
-    h += `<div class="pspick"><span class="small">As White</span><div class="psmv">1.${esc(w.move)}</div>${w.course ? `<div class="pscourse">${esc(courseName(w.course))}</div>` : ''}<p class="small">${esc(w.why)}</p>${btn(w.course)}</div>`;
-    if (R.black.length) h += R.black.map(b => `<div class="pspick"><span class="small">As Black, if they play 1.${esc(b.first)}</span><div class="psmv">${esc(courseName(b.course))}</div><p class="small">${esc(b.why)}</p>${btn(b.course)}</div>`).join('');
-    else h += `<div class="pspick"><span class="small">As Black</span><p class="small">There are too few of their games as White to say what they open with.</p></div>`;
-  }
-  h += `</div></section>`;
+  h += `<section class="pssec"><h3>Play this</h3>${recHtml(D.R, D.user, true)}</section>`;
   h += `<section class="pssec"><h3>Their weak spots</h3>`;
   const tags = x => x.courses.map(n => `<span class="pstag">${esc(n)}</span>`).join('');
   h += D.weak.length ? `<ul class="pslist">${D.weak.map(x => `<li>${tags(x)} ${esc(x.txt[0].toUpperCase() + x.txt.slice(1))}.</li>`).join('')}</ul>` : `<p class="small">No choice they played 3+ times scores under 40% for them.</p>`;
@@ -4649,8 +4650,9 @@ function prepSheetHtml(D) {
 function prepSheetText(D) {
   const R = D.R, L = [`PREP SHEET: ${D.user} (${D.siteName})`, `Record ${D.rec} (W-D-L) in ${psGames(D.n)}` + (D.tc ? `. ${D.tc[0].toUpperCase() + D.tc.slice(1)}` : '') + (D.rating ? `. Rating ${D.rating.elo}` + (D.rating.tc ? ` (${D.rating.tc})` : '') : '') + '.', '', 'PLAY THIS'];
   if (R) {
-    L.push(`As White: 1.${R.white.move}` + (R.white.course ? ` (${courseName(R.white.course)})` : '') + `. ${R.white.why}`);
-    for (const b of R.black) L.push(`As Black vs 1.${b.first}: ${courseName(b.course)}. ${b.why}`);
+    const more = x => (x.course && x.line ? ` Drill: ${x.line.name}.` : '') + (x.also || []).map(a => ` Also: ${a.why}`).join('');
+    L.push(`As White: 1.${R.white.move}` + (R.white.course ? ` (${courseName(R.white.course)})` : '') + `. ${R.white.why}` + more(R.white));
+    for (const b of R.black) L.push(`As Black vs 1.${b.first}: ${b.course ? courseName(b.course) : 'no course yet'}. ${b.why}` + more(b));
   }
   L.push('', 'THEIR WEAK SPOTS'); if (!D.weak.length) L.push('None found.');
   for (const x of D.weak) L.push(`- ${x.courses.join(', ')}: ${x.txt}`);
@@ -4789,6 +4791,7 @@ $('exout').addEventListener('click', e => {
   if (e.target.closest('[data-exscout]')) return exScout();
   const pg = e.target.closest('[data-expgn]'); if (pg) return exPgn(pg.dataset.expgn);
   const o = e.target.closest('[data-popen]'); if (o) return openCourseFrom(o.dataset.popen);
+  const d = e.target.closest('[data-pline]'); if (d) { closeExplain(); $('t-learn').click(); return prepDrill(d.dataset.pcourse, d.dataset.pline); }
   if (e.target.closest('[data-exbot]') && EX.persona) { closeExplain(); playBot(botId(EX.persona.site, EX.persona.name), EX.c); }
 });
 Object.assign(window.ChessCoach, { EX, openExplain, recommend: Courses.recommend });

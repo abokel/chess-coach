@@ -80,6 +80,9 @@ async def run(url):
         R = await pg.evaluate("ChessCoach.recommend(ChessCoach.EX.scout.P)")
         check("Next time: what to play against Rival" in out and ("1." + R["white"]["move"]) in out and await pg.locator("#exout .exrec").count() == 1, "scouting Rival recommends an opening (1." + R["white"]["move"] + ": " + R["white"]["why"][:120] + ")")
         check(len(R["black"]) >= 1 and all(x["course"] for x in R["black"]), "and a defence for each of their first moves (" + ", ".join(x["first"] + ": " + x["course"] for x in R["black"]) + ")")
+        recs = [x for x in [R["white"]] + R["black"] if x.get("course") and x.get("line")]
+        ex_drills = await pg.eval_on_selector_all("#exout .exrec .recbtns [data-pline]", "a => a.map(x => x.dataset.pcourse + '|' + x.dataset.pline)")
+        check(len(ex_drills) >= 1 and ex_drills == [x["course"] + "|" + x["line"]["id"] for x in recs], "with a Drill this line button per recommendation (" + ", ".join(ex_drills) + ")")
         cid = await pg.locator("#exout [data-popen]").first.get_attribute("data-popen")
         await pg.locator("#exout [data-popen]").first.click(); await pg.wait_for_timeout(800)
         check(await pg.is_visible("#tab-learn") and await pg.evaluate("ChessCoach.LEARN.C && ChessCoach.LEARN.C.id") == cid, "the course button opens that course (" + cid + ")")
@@ -106,6 +109,12 @@ async def run(url):
         check(await pg.locator("#prepout [data-popen]").count() >= 1 and "Build their practice bot" in po, "with course buttons, and a pointer to the bot for more tips")
         await pg.locator("#prepout [data-popen]").first.click(); await pg.wait_for_timeout(600)
         check(await pg.evaluate("ChessCoach.LEARN.C && ChessCoach.LEARN.C.id") == await pg.locator("#prepout [data-popen]").first.get_attribute("data-popen"), "a prep course button opens the course")
+        d = pg.locator("#prepout .exrec .recbtns [data-pline]").first
+        c1, l1 = await d.get_attribute("data-pcourse"), await d.get_attribute("data-pline")
+        await d.click(); await pg.wait_for_timeout(800)
+        S = await pg.evaluate("ChessCoach.LEARN.S")
+        check(S and S["ids"] == [l1] and S["mode"] in ("learn", "drill") and await pg.evaluate("ChessCoach.LEARN.C.id") == c1, "Drill this line starts the course line their games follow (" + c1 + " " + l1 + ")")
+        await pg.click("#lexit"); await pg.wait_for_timeout(300)
         if os.environ.get("SHOTS"):
             await pg.click("#t-review"); await pg.click("#explbtn"); await pg.wait_for_timeout(600)
             await pg.locator(".excard").screenshot(path=os.path.join(os.environ["SHOTS"], "explain.png"))

@@ -80,9 +80,15 @@ async def run(url):
         check(secs[:5] == ["Play this", "Their weak spots", "Review before the game", "How to beat Tester", "Warm up"], "sections in order: " + " / ".join(secs))
         play = await pg.inner_text("#psout .psplay")
         check(("1." + R["white"]["move"]) in play and R["white"]["why"] in play, "Play this: as White 1." + R["white"]["move"] + " with why")
-        check(len(R["black"]) >= 1 and all(("if they play 1." + x["first"]) in play for x in R["black"]), "Play this: as Black against each first move (" + ", ".join(x["first"] + ": " + x["course"] for x in R["black"]) + ")")
-        nbtn = sum(1 for x in [R["white"]] + R["black"] if x.get("course"))
-        check(await pg.locator("#psout .psplay [data-popen]").count() == nbtn, "a course button for each recommendation (%d)" % nbtn)
+        check(len(R["black"]) >= 1 and all(("As Black vs 1." + x["first"]) in play and x["why"] in play for x in R["black"]), "Play this: as Black against each first move (" + ", ".join(x["first"] + ": " + x["course"] for x in R["black"]) + ")")
+        recs = [R["white"]] + R["black"]
+        nbtn = sum(1 for x in recs if x.get("course"))
+        check(await pg.locator("#psout .psplay .recbtns [data-popen]").count() == nbtn, "an Open course button for each recommendation (%d)" % nbtn)
+        drills = await pg.eval_on_selector_all("#psout .psplay .recbtns [data-pline]", "a => a.map(x => x.dataset.pcourse + '|' + x.dataset.pline)")
+        want = [x["course"] + "|" + x["line"]["id"] for x in recs if x.get("course") and x.get("line")]
+        check(len(drills) >= 1 and drills == want and all(x["line"]["name"] in play for x in recs if x.get("course") and x.get("line")), "a Drill this line button with the line's name for each (" + ", ".join(want) + ")")
+        nalso = sum(len(x.get("also") or []) for x in recs)
+        check(await pg.locator("#psout .psplay .recalso [data-popen]").count() == nalso, "the second choices as smaller links (%d)" % nalso)
         # 3. weak spots, the same as the prep card's
         po = await pg.inner_text("#prepout")
         check(all(w["txt"] in po for w in D["weak"]) and all(x["txt"] in po for x in D["left"]), "weak spots (%d) and where they leave the courses (%d) match the prep card" % (len(D["weak"]), len(D["left"])))
@@ -133,6 +139,12 @@ async def run(url):
             await pg.locator("#psout .psrev [data-pline]").first.click(); await pg.wait_for_timeout(800)
             S = await pg.evaluate("ChessCoach.LEARN.S")
             check(await pg.is_hidden("#psov") and S and S["ids"] == [l0] and S["mode"] in ("learn", "drill") and await pg.evaluate("ChessCoach.LEARN.C.id") == c0 and await pg.is_visible("#lsess"), "Drill closes the sheet and starts that line (" + c0 + " " + l0 + ", " + (S or {}).get("mode", "") + ")")
+            await pg.click("#lexit"); await pg.wait_for_timeout(300)
+            await open_sheet(pg)
+            c1, l1 = drills[0].split("|", 1)
+            await pg.locator("#psout .psplay .recbtns [data-pline]").first.click(); await pg.wait_for_timeout(800)
+            S = await pg.evaluate("ChessCoach.LEARN.S")
+            check(await pg.is_hidden("#psov") and S and S["ids"] == [l1] and S["mode"] in ("learn", "drill") and await pg.evaluate("ChessCoach.LEARN.C.id") == c1, "Drill this line closes the sheet and starts the line their games follow (" + c1 + " " + l1 + ")")
         else:
             check(False, "the prep card is still there after opening a course")
         # warm up: build the bot focuses the build button
