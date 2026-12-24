@@ -249,7 +249,10 @@ async def run(url):
         await pg.click("#plexit"); await pg.click("#lexit"); await pg.wait_for_timeout(200)
         check("1 due" not in await pg.inner_text("#lpick") and await pg.locator('[data-course="caro"][aria-pressed="true"]').count() == 1, "course picker shows the courses")
         # endgame drills: mate with two rooks (following the hints), saved progress, then review the game
-        await pg.click('[data-eg="two-rooks"]'); await pg.wait_for_timeout(300)
+        check(await pg.locator('#egsecs details.lchap').count() == 5 and await pg.locator('#egsecs details.lchap[open]').count() == 1 and await pg.locator('#egsecs [data-eg]').count() == 25, "endgame drills: 25 drills in 5 sections, the first open")
+        await pg.click('[data-eg="two-rooks"]'); await pg.wait_for_timeout(200)
+        check(await pg.locator('#egintro').is_visible() and 'ladder' in await pg.inner_text('#egintro') and await pg.evaluate("!ChessCoach.PL.on"), "a drill shows its technique before it starts")
+        await pg.click('[data-egstart="two-rooks"]'); await pg.wait_for_timeout(300)
         for _ in range(12):
             if await pg.evaluate("!!ChessCoach.PL.over"): break
             await pg.click('[data-pl="hint"]'); await pg.wait_for_function("ChessCoach.PL.arrows.length", timeout=30000)
@@ -263,7 +266,7 @@ async def run(url):
         await pg.wait_for_function("document.getElementById('status').textContent.startsWith('Done')", timeout=120000)
         check(await pg.evaluate("ChessCoach.S.game.moves.length") == n and (await pg.evaluate("ChessCoach.S.game.startFen")).startswith("8/8/3k4"), "a drill game opens in the review from its start position")
         await pg.click("#t-learn"); await pg.wait_for_timeout(200)
-        check("1 of 8 done" in await pg.inner_text("#egsum"), "drill progress is saved (" + await pg.inner_text("#egsum") + ")")
+        check("1 of 25 done" in await pg.inner_text("#egsum"), "drill progress is saved (" + await pg.inner_text("#egsum") + ")")
         await pg.click("#t-report"); await pg.wait_for_timeout(200)
         await pg.click('[data-rt="tactics"]')
         await pg.locator("#rworst button").nth(0).click(); await pg.wait_for_timeout(500)

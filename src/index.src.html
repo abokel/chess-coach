@@ -608,6 +608,12 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .lchap[open] summary::before{transform:rotate(90deg)}
 .lchap summary .lch{margin:0}.lchap summary .due{color:var(--acc)}
 .lchap .lline:last-child{margin-bottom:12px}
+/* endgame drills: sections (details.lchap) and the technique shown before a drill starts */
+#egsecs .hlgrid{margin-bottom:14px}
+.egintro{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:start;border:1px solid var(--acc);border-radius:10px;padding:12px;margin:0 0 14px;background:var(--panel2)}
+.egintro .board.mini{width:220px}.egintro h3{margin:0 0 4px;font-size:18px}.egintro p{margin:8px 0;line-height:1.5}.egintro .row{gap:10px;flex-wrap:wrap}
+.hlcard[aria-pressed="true"]{border-color:var(--acc)}
+@media(max-width:600px){.egintro{grid-template-columns:1fr}.egintro .board.mini{width:100%;max-width:280px}}
 .lline{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;text-align:left;background:var(--panel2);border:1px solid transparent;border-radius:10px;padding:10px 12px;margin-bottom:6px;color:inherit;font:inherit;cursor:pointer}
 .lline:hover{border-color:var(--acc)}
 .lline b{display:block}
@@ -895,8 +901,8 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
     </div>
     <div class="card" style="margin-top:16px" id="egcard">
       <div class="phead"><h2>Endgame drills</h2><span class="small" id="egsum"></span></div>
-      <p class="small" style="margin:0 0 12px">Play these against full-strength Stockfish. They come up again and again: learn the method once and it wins (or saves) points for years.</p>
-      <div class="hlgrid" id="eggrid"></div>
+      <p class="small" style="margin:0 0 12px">Play these against full-strength Stockfish. They come up again and again: learn the method once and it wins (or saves) points for years. Pick a drill to read the technique first, then start it.</p>
+      <div id="egsecs"></div>
       <div class="row"><button class="btn" id="plfree">Play a full game vs Stockfish</button></div>
     </div>
   </div>
@@ -5755,27 +5761,60 @@ $('dtflow').addEventListener('mouseleave', () => {
   if (!DT.peek) return; DT.peek = null;
   const lv = dtLevels(), k = DT.path.length - 1; dtShow(k >= 0 ? lv[k].opts[DT.path[k]] : null);
 });
-// Endgame drills: progress per drill in meta/endgames ({tries, wins, clean}).
+// Endgame drills: progress per drill in meta/endgames ({tries, wins, clean}, keyed by drill id; ids of drills
+// that no longer exist are kept but not counted). Drills are grouped by section (Courses.EG_SECTIONS), each a
+// <details class="lchap">; the section holding the first drill not done yet starts open, and open sections are
+// remembered while the page is open (EG.open). Clicking a drill shows its technique (EG.sel) with a Start button.
+const EG = { open: null, sel: null };
+window.ChessCoach.EG = EG;
+const egSide = e => e.me || e.fen.split(' ')[1];
+const egGoal = g => g.type === 'mate' ? `checkmate within ${g.moves} moves` : g.type === 'promote' ? `promote a pawn and keep the win (${g.moves} moves)` : `hold the draw for ${g.moves} moves`;
 function renderDrills() {
   const E = Courses.ENDGAMES, st = LEARN.eg || {};
   const done = E.filter(e => (st[e.id] || {}).wins).length, clean = E.filter(e => (st[e.id] || {}).clean).length;
   $('egsum').textContent = `${done} of ${E.length} done · ${clean} without help`;
-  $('eggrid').innerHTML = E.map(e => {
-    const s = st[e.id] || {}, me = e.me || e.fen.split(' ')[1];
-    const tag = s.clean ? '<span class="lst learned">Mastered</span>' : s.wins ? '<span class="lst learning">Done with help</span>' : s.tries ? `<span class="lst due">${s.tries} tr${s.tries === 1 ? 'y' : 'ies'}</span>` : '<span class="lst new">New</span>';
-    return `<button class="hlcard" data-eg="${e.id}"><div class="board mini">${boardHtml({ fen: e.fen }, me === 'b')}</div><b>${esc(e.name)}</b><span class="small">${esc(e.task)}</span>${tag}</button>`;
+  if (!EG.open) {
+    const first = E.find(e => !(st[e.id] || {}).wins) || E[0];
+    EG.open = new Set([first.section]);
+  }
+  const selE = EG.sel && E.find(e => e.id === EG.sel); if (selE) EG.open.add(selE.section);
+  $('egsecs').innerHTML = Courses.EG_SECTIONS.map(sec => {
+    const es = E.filter(e => e.section === sec); if (!es.length) return '';
+    const n = es.filter(e => (st[e.id] || {}).wins).length, m = es.filter(e => (st[e.id] || {}).clean).length;
+    const sel = es.find(e => e.id === EG.sel);
+    let intro = '';
+    if (sel) {
+      const me = egSide(sel);
+      intro = `<div class="egintro" id="egintro"><div class="board mini">${boardHtml({ fen: sel.fen }, me === 'b')}</div><div><h3>${esc(sel.name)}</h3><span class="small">You play ${me === 'w' ? 'White' : 'Black'}: ${esc(egGoal(sel.goal))}.</span><p>${esc(sel.explain)}</p><div class="row"><button class="btn primary" data-egstart="${esc(sel.id)}">Start the drill</button><button class="btn" data-egclose="1">Close</button></div></div></div>`;
+    }
+    const cards = es.map(e => {
+      const s = st[e.id] || {}, me = egSide(e);
+      const tag = s.clean ? '<span class="lst learned">Mastered</span>' : s.wins ? '<span class="lst learning">Done with help</span>' : s.tries ? `<span class="lst due">${s.tries} tr${s.tries === 1 ? 'y' : 'ies'}</span>` : '<span class="lst new">New</span>';
+      return `<button class="hlcard" data-eg="${esc(e.id)}" aria-pressed="${e.id === EG.sel}"><div class="board mini">${boardHtml({ fen: e.fen }, me === 'b')}</div><b>${esc(e.name)}</b><span class="small">${esc(e.task)}</span>${tag}</button>`;
+    }).join('');
+    return `<details class="lchap" data-egsec="${esc(sec)}"${EG.open.has(sec) ? ' open' : ''}><summary><span class="lch">${esc(sec)}</span><span class="small">${es.length} drill${es.length === 1 ? '' : 's'} · ${n} done${m ? ` · ${m} without help` : ''}</span></summary>${intro}<div class="hlgrid">${cards}</div></details>`;
   }).join('');
+}
+$('egsecs').addEventListener('toggle', e => {
+  const d = e.target.closest && e.target.closest('details.lchap'); if (!d || !EG.open) return;
+  d.open ? EG.open.add(d.dataset.egsec) : EG.open.delete(d.dataset.egsec);
+}, true);
+// a drill card shows its technique first; Start opens play mode
+function showEndgame(id) {
+  if (!Courses.ENDGAMES.some(x => x.id === id)) return;
+  EG.sel = EG.sel === id ? null : id; renderDrills();
+  const el = $('egintro'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function startEndgame(id) {
   const e = Courses.ENDGAMES.find(x => x.id === id); if (!e) return;
-  const me = e.me || e.fen.split(' ')[1];
-  openPlay({ fen: e.fen, me, title: e.name, ctx: e.task + ' How: ' + e.tip, goal: { ...e.goal, onDone(ok, clean) {
+  openPlay({ fen: e.fen, me: egSide(e), title: e.name, ctx: e.task + ' How: ' + e.explain, goal: { ...e.goal, onDone(ok, clean) {
     const s = LEARN.eg[id] || (LEARN.eg[id] = { tries: 0, wins: 0, clean: 0 });
     s.tries++; if (ok) s.wins++; if (ok && clean) s.clean++;
     Store.put('meta', 'endgames', LEARN.eg).catch(() => {});
     renderDrills();
   } } });
 }
+window.ChessCoach.startEndgame = id => startEndgame(id);
 // Your games in this opening. White: own first move is the course's first move and its signature move
 // (the second move of the main line, Bf4 for the London) comes within your first three moves.
 // Black: the game starts with the main line's first two moves (1.e4 c6, 1.d4 d5).
@@ -5984,7 +6023,9 @@ $('lhome').addEventListener('click', async e => {
   if (t.id === 'lrev') return startLearn('review');
   if (t.id === 'lfree') return startLearn('free');
   if (t.dataset.course) { await loadCourse(t.dataset.course); return renderLearn(); }
-  if (t.dataset.eg) return startEndgame(t.dataset.eg);
+  if (t.dataset.eg) return showEndgame(t.dataset.eg);
+  if (t.dataset.egstart) return startEndgame(t.dataset.egstart);
+  if (t.dataset.egclose) { EG.sel = null; return renderDrills(); }
   if (t.id === 'plfree') return openPlay({ fen: new Chess().fen(), me: 'w', title: 'A full game', ctx: 'You play White. Pick a strength and play a whole game. Afterwards, Analyze this game reviews it like any other.' });
   if (t.dataset.lg) return openInReview(t.dataset.lg, +t.dataset.lp, false);
   if (t.dataset.line) {

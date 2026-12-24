@@ -135,5 +135,35 @@ check(Courses.status(undefined, 1) === 'new', 'status: untouched line is new');
   check(R4.white.move === 'e4' && R4.white.course === 'scandw' && R4.white.reply.key === 'd5', 'recommend: against their Scandinavian, the course for it (' + R4.white.why + ')');
 }
 
+// endgame drills: legal positions, known goal types, unique ids, every drill in a known section and explained
+{
+  const E = Courses.ENDGAMES, S = Courses.EG_SECTIONS;
+  check(E.length >= 25, `endgames: ${E.length} drills`);
+  check(new Set(E.map(e => e.id)).size === E.length && E.every(e => /^[a-z0-9-]+$/.test(e.id)), 'endgames: ids are unique');
+  check(Array.isArray(S) && new Set(S).size === S.length && S.every(s => E.some(e => e.section === s)), 'endgames: every section has drills');
+  // the card groups drills by section in this order, so the file keeps each section together
+  check(E.every((e, i) => !i || S.indexOf(e.section) >= S.indexOf(E[i - 1].section)), 'endgames: drills are grouped by section, in section order');
+  for (const e of E) {
+    let b = null; try { b = new Chess(e.fen); } catch {}
+    const side = e.me || (b && b.turn());
+    const kings = b ? b.board().flat().filter(p => p && p.type === 'k') : [];
+    check(!!b && b.fen() === e.fen && !b.isGameOver() && kings.length === 2 && b.moves().length > 0, `endgames/${e.id}: legal FEN, game not over`);
+    if (!b) continue;
+    const other = b.turn() === 'w' ? 'b' : 'w';
+    const tmp = new Chess(e.fen.replace(/ [wb] /, ` ${other} `)); // the side not to move must not be in check
+    check(!tmp.inCheck(), `endgames/${e.id}: the side not to move is not in check`);
+    check(S.includes(e.section), `endgames/${e.id}: section "${e.section}" is known`);
+    check(typeof e.name === 'string' && e.name.length > 3 && typeof e.task === 'string' && e.task.length > 5, `endgames/${e.id}: has a name and a task`);
+    check(typeof e.explain === 'string' && e.explain.length >= 120 && !/\u2014|\u2013/.test(e.explain + e.task + e.name), `endgames/${e.id}: has an explanation (no em dashes)`);
+    check(side === 'w' || side === 'b', `endgames/${e.id}: side to play`);
+    const g = e.goal || {};
+    check(['mate', 'promote', 'draw'].includes(g.type) && Number.isInteger(g.moves) && g.moves >= 5 && g.moves <= 50 && !g.judge, `endgames/${e.id}: goal ${g.type} within ${g.moves} moves`);
+    // a mate drill needs mating material for the learner, a promotion drill a pawn
+    const mat = c => b.board().flat().filter(p => p && p.color === c && p.type !== 'k').map(p => p.type).sort().join('');
+    if (g.type === 'mate') check(mat(side).length > 0, `endgames/${e.id}: the learner has material to mate with`);
+    if (g.type === 'promote') check(/p/.test(mat(side)), `endgames/${e.id}: the learner has a pawn to promote`);
+  }
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
