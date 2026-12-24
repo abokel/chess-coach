@@ -2539,6 +2539,11 @@ function planItems(L, s) {
   if (sk.tactics && sk.tactics.score != null && sk.tactics.score < 60) add('rush', 'Two puzzle rush runs', 'Your tactics score is ' + Math.round(sk.tactics.score) + '. Rush builds pattern speed.', 'rush');
   if ((TRAIN.pool.review || []).length) add('mod:review', 'Clear the positions due for retry', 'Spaced repetition only works if you come back to them.', 'mod:review');
   add('review', 'Explain your next loss', 'Open it in the review and press Explain this game, then play the better moves on the board.', null);
+  // at least 3 tasks: the next loss reasons' modules, then general practice
+  for (const r of (L.reasons || []).slice(3)) { if (out.length >= 3) break; if (r.mod && (TRAIN.pool[r.mod] || []).length) add('mod:' + r.mod, `${MOD(r.mod).n}: 3 sessions`, `Because ${Math.round(r.share * 100)}% of your losses: ${r.t.toLowerCase()}.`, 'mod:' + r.mod); }
+  if (out.length < 3) add('today', "Do today's training on 3 days", 'A few positions from your own games each day keeps the habits fresh.', 'today');
+  if (out.length < 3) add('learn', 'Drill your opening lines 4 times', 'Do the lines due in the Learn tab so the opening goes by without errors.', 'learn');
+  if (out.length < 3) add('endgames', 'Two endgame drills', 'Endgame technique turns close games into wins.', 'learn');
   return out.slice(0, 5);
 }
 async function renderPlan(L, s) {
@@ -2557,6 +2562,7 @@ function planGo(act, k) {
   if (act === 'more') { WHY.lim[k] = (WHY.lim[k] || 6) + 12; return renderWhy([...R.games.values()].map(g => g.sum).filter(Boolean), R.s); }
   if (act.startsWith('mod:')) return startTraining(act.slice(4));
   if (act === 'rush') return openRush();
+  if (act === 'today') return $('tstart').click();
   if (act === 'learn' || act === 'bots') { showTab('learn'); const el = act === 'bots' ? $('botcard') : $('tab-learn'); el && el.scrollIntoView({ block: 'start' }); }
 }
 function renderTabs() {
