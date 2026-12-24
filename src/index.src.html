@@ -568,6 +568,9 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .dtpast{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dtpast .dto{max-width:320px}
 .dtalt{border:1px dashed var(--line);background:none;color:var(--mute);border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer}
 .dtalt:hover{color:var(--ink);border-color:var(--acc)}
+.dthead{display:flex;align-items:center;gap:10px;margin:0 0 8px}.dthead b{font-size:15px;color:var(--acc2)}
+.dtgrp{margin:12px 0 6px;font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}.dtgrp span{margin-left:8px;text-transform:none;letter-spacing:0;font-weight:400}
+.dtrares{display:flex;flex-wrap:wrap;gap:6px}.dtr{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}.dtr b{color:light-dark(#2f5d14,#b9e08f)}.dtr span{color:var(--mute);font-size:12px}.dtr:hover{border-color:var(--acc)}.dtr.sel{border-color:var(--acc);background:light-dark(#f1f8ea,#26361c)}
 .dtmore{display:grid;gap:4px;align-content:center;text-align:left;border:1px dashed var(--line);background:none;color:var(--acc2);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;font-weight:700;font-size:15px}.dtmore span{font-size:12px;font-weight:400;color:var(--mute)}.dtmore:hover{border-color:var(--acc)}
 .dtflow{position:relative;padding-left:34px}
 .dtflow::before{content:"";position:absolute;left:13px;top:14px;bottom:18px;width:3px;border-radius:2px;background:linear-gradient(var(--acc),light-dark(#cfe2bd,#3b5a28))}
@@ -5686,10 +5689,26 @@ function renderLearn() {
 }
 // ---------- decision tree (courses with a `tree`) ----------
 // DT.path = the option chosen at each level; DT.peek = an option hovered (previewed on the board, not chosen).
-const DT = { id: '', path: [], peek: null, more: new Set() };
-// A node with many options (the course's other replies are added automatically, `auto`) shows the hand-written
-// ones (or the first DT_LIM) plus a "More replies (N)" button; DT.more = levels opened that way.
+const DT = { id: '', path: [], peek: null, more: new Set(), rare: null };
+// Every legal reply is covered. A node shows its options (with many, the hand-written ones or the first DT_LIM)
+// plus "All N replies covered": opened (DT.more = levels opened), it lists every legal move in three groups:
+// in your course (hand-written lines), other common replies (generated lines, `auto` options with an x- line)
+// and every other move (C.rare: a one-move answer each). DT.rare = {k, i}, the rare answer shown on the board.
 const DT_LIM = 8;
+const dtPgn = sans => sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s).join(' ');
+const dtCommon = o => o.auto && /^x-/.test(o.line || '');
+function dtInfo(node) { // the position before the opponent's choice, its legal move count and the rare answers there
+  if (!node._info) {
+    const sans = Courses.sansOf(node.opts[0].pgn).slice(0, -1), b = new Chess();
+    for (const s of sans) b.move(s);
+    node._info = { sans, fen: b.fen(), legal: b.moves().length, rare: LEARN.C.rare.get(Courses.posKey(b.fen())) || [] };
+  }
+  return node._info;
+}
+function dtRareOpt(node, i) { // a rare answer as an option-like object for dtShow
+  const f = dtInfo(node), r = f.rare[i];
+  return r && { pgn: dtPgn([...f.sans, r.san]), play: r.reply, why: Courses.rareNote(f.fen, r, Chess), line: null };
+}
 function dtShown(node, k) {
   const all = node.opts.map((o, i) => i);
   if (all.length <= DT_LIM || DT.more.has(k)) return all;
@@ -5723,8 +5742,8 @@ function dtShow(o) {
   }
   let last = null;
   for (const s of Courses.sansOf(o.pgn)) last = b.move(s);
-  const m = new Chess(b.fen()).move(o.play), sans = Courses.sansOf(o.pgn);
-  $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: last ? [last.from, last.to] : [], arrows: [{ uci: m.from + m.to + (m.promotion || ''), color: GREEN }] }, C.color === 'b');
+  const m = o.play !== '-' && new Chess(b.fen()).move(o.play), sans = Courses.sansOf(o.pgn);
+  $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: last ? [last.from, last.to] : [], arrows: m ? [{ uci: m.from + m.to + (m.promotion || ''), color: GREEN }] : [] }, C.color === 'b');
   const path = movesText(sans.map(san => ({ san })));
   const L = o.line && C.byId.get(o.line);
   $('dtcap').innerHTML = `<span class="path">${esc(path)}</span>Play <span class="dtmv">${dtNum(o.pgn)}${esc(o.play)}</span>. ${esc(o.why)}`
@@ -5734,7 +5753,7 @@ function renderDTree() {
   const C = LEARN.C;
   $('dtcard').hidden = !C.tree;
   if (!C.tree) return;
-  if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null, more: new Set() });
+  if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null, more: new Set(), rare: null });
   const opp = C.color === 'w' ? 'Black' : 'White';
   $('dtsub').textContent = `If ${opp} does this, you play that. Pick ${opp}'s choice to follow the tree.`;
   const lv = dtLevels();
@@ -5742,22 +5761,41 @@ function renderDTree() {
   const card = (o, k, i) => `<button class="dto${DT.path[k] === i ? ' sel' : ''}" data-dt="${k}:${i}"><span class="dtif">If ${LEARN.C.color === 'w' ? 'Black' : 'White'} plays</span><b class="dtc">${esc(o.if)}</b><span class="dtplay">➜ ${dtNum(o.pgn)}${esc(o.play)}</span><span class="dtwhy">${esc(o.why)}</span>${o.next ? `<span class="dtnext">${DT.path[k] === i ? '▾ next choice below' : '▸ more choices'}</span>` : ''}</button>`;
   // earlier steps fold to the chosen card, with the other choices as small buttons; the last step shows every card
   $('dtflow').innerHTML = crumbs + lv.map((node, k) => {
-    const past = DT.path[k] != null && k < lv.length - 1;
-    const vis = dtShown(node, k), hid = node.opts.length - vis.length;
-    const body = past
-      ? `<div class="dtpast">${card(node.opts[DT.path[k]], k, DT.path[k])}${vis.map(i => i === DT.path[k] ? '' : `<button class="dtalt" data-dt="${k}:${i}">${esc(node.opts[i].if)}</button>`).join('')}${hid ? `<button class="dtalt" data-dtmore="${k}">+${hid} more</button>` : ''}</div>`
-      : `<div class="dtopts">${vis.map(i => card(node.opts[i], k, i)).join('')}${hid ? `<button class="dtmore" data-dtmore="${k}">More replies (${hid})<span>Every other ${LEARN.C.color === 'w' ? 'Black' : 'White'} move your course covers here</span></button>` : ''}</div>`;
+    const past = DT.path[k] != null && k < lv.length - 1, f = dtInfo(node);
+    const vis = dtShown(node, k), hidOpts = node.opts.map((o, i) => i).filter(i => !vis.includes(i)), hid = hidOpts.length + f.rare.length;
+    let body;
+    if (past) body = `<div class="dtpast">${card(node.opts[DT.path[k]], k, DT.path[k])}${vis.map(i => i === DT.path[k] ? '' : `<button class="dtalt" data-dt="${k}:${i}">${esc(node.opts[i].if)}</button>`).join('')}${hid ? `<button class="dtalt" data-dtmore="${k}">+${hid} more</button>` : ''}</div>`;
+    else if (DT.more.has(k) && hid) { // every legal reply, grouped
+      const all = node.opts.map((o, i) => i), mine = all.filter(i => !dtCommon(node.opts[i])), common = all.filter(i => dtCommon(node.opts[i]));
+      const rn = dtNum(dtPgn(f.sans)), yn = dtNum(dtPgn([...f.sans, 'x']));
+      const chip = (r, i) => `<button class="dtr${DT.rare && DT.rare.k === k && DT.rare.i === i ? ' sel' : ''}" data-dtrare="${k}:${i}">${esc(rn + r.san)} <b>➜ ${r.reply === '-' ? '' : esc(yn + r.reply)}</b> <span>${r.ev >= 0 ? '+' : '-'}${Math.abs(r.ev) >= 29000 ? 'M' : (Math.abs(r.ev) / 100).toFixed(1)}</span></button>`;
+      body = `<div class="dthead"><b>All ${f.legal} replies covered</b><button class="dtalt" data-dtless="${k}">Show fewer</button></div>`
+        + (mine.length ? `<div class="dtgrp">In your course (${mine.length})</div><div class="dtopts">${mine.map(i => card(node.opts[i], k, i)).join('')}</div>` : '')
+        + (common.length ? `<div class="dtgrp">Other common replies (${common.length})<span>Lines you can learn and drill</span></div><div class="dtopts">${common.map(i => card(node.opts[i], k, i)).join('')}</div>` : '')
+        + (f.rare.length ? `<div class="dtgrp">Every other move, rare (${f.rare.length})<span>Best tries for ${opp} first. Click one to see your answer.</span></div><div class="dtrares">${f.rare.map(chip).join('')}</div>` : '');
+    } else {
+      const parts = [hidOpts.filter(i => !dtCommon(node.opts[i])).length && hidOpts.filter(i => !dtCommon(node.opts[i])).length + ' in your course', hidOpts.filter(i => dtCommon(node.opts[i])).length && hidOpts.filter(i => dtCommon(node.opts[i])).length + ' common', f.rare.length && f.rare.length + ' rare'].filter(Boolean).join(', ');
+      body = `<div class="dtopts">${vis.map(i => card(node.opts[i], k, i)).join('')}${hid ? `<button class="dtmore" data-dtmore="${k}">All ${f.legal} replies covered<span>See the other ${hid}: ${parts}</span></button>` : ''}</div>`;
+    }
     return `<div class="dtlvl"><div class="dtq"><span class="dtn">${k + 1}</span>${esc(node.q)}</div>${body}</div>`;
   }).join('');
   const k = DT.path.length - 1, sel = k >= 0 ? lv[k].opts[DT.path[k]] : null;
-  dtShow(DT.peek || sel);
+  const rs = DT.rare && DT.rare.k === lv.length - 1 ? dtRareOpt(lv[DT.rare.k], DT.rare.i) : null;
+  dtShow(DT.peek || rs || sel);
   $('dtrules').innerHTML = (C.rules || []).map(([t, d]) => `<div><b>${esc(t)}</b>${esc(d)}</div>`).join('');
   $('dtrules').previousElementSibling.hidden = !(C.rules || []).length;
 }
 $('dtflow').addEventListener('click', e => {
-  const b = e.target.closest('[data-dt],[data-dtk],[data-dtmore]'); if (!b) return;
+  const b = e.target.closest('[data-dt],[data-dtk],[data-dtmore],[data-dtless],[data-dtrare]'); if (!b) return;
   const keep = n => { DT.more = new Set([...DT.more].filter(x => x <= n)); };
+  DT.rare = null;
   if (b.dataset.dtmore != null) { const k = +b.dataset.dtmore; DT.path = DT.path.slice(0, k); keep(k - 1); DT.more.add(k); }
+  else if (b.dataset.dtless != null) { const k = +b.dataset.dtless; DT.path = DT.path.slice(0, k); keep(k - 1); }
+  else if (b.dataset.dtrare != null) {
+    const [k, i] = b.dataset.dtrare.split(':').map(Number);
+    DT.path = DT.path.slice(0, k); keep(k); DT.more.add(k); DT.rare = { k, i };
+    const o = dtRareOpt(dtLevels()[k], i); if (o && o.play !== '-') sfxSan(o.play);
+  }
   else if (b.dataset.dtk != null) { DT.path = DT.path.slice(0, +b.dataset.dtk + 1); keep(+b.dataset.dtk + 1); }
   else {
     const [k, i] = b.dataset.dt.split(':').map(Number);
@@ -5774,7 +5812,8 @@ $('dtflow').addEventListener('mousemove', e => {
 });
 $('dtflow').addEventListener('mouseleave', () => {
   if (!DT.peek) return; DT.peek = null;
-  const lv = dtLevels(), k = DT.path.length - 1; dtShow(k >= 0 ? lv[k].opts[DT.path[k]] : null);
+  const lv = dtLevels(), k = DT.path.length - 1;
+  dtShow(DT.rare && DT.rare.k === lv.length - 1 ? dtRareOpt(lv[DT.rare.k], DT.rare.i) : k >= 0 ? lv[k].opts[DT.path[k]] : null);
 });
 // Endgame drills: progress per drill in meta/endgames ({tries, wins, clean}, keyed by drill id; ids of drills
 // that no longer exist are kept but not counted). Drills are grouped by section (Courses.EG_SECTIONS), each a

@@ -79,6 +79,28 @@ for (const course of Courses.LIST.filter(c => c.tree)) {
   walk(C.tree);
   check(!bad.length && n >= 10 && (!((Courses.MORE || {})[course.id] || []).length || auto > 0), `${course.id} tree: ${n} choices (${auto} added from the course), each matching the course ${bad.join('; ')}`);
   check(!missing.length, `${course.id} tree: every reply the course has at a tree position is an option ${missing.slice(0, 5).join('; ')}`);
+  // every legal opponent move at every decision point has an answer: a course move there, or a rare answer
+  // (C.rare, made by tools/extend_courses.mjs: legal, and the course's own move when it transposes into the course)
+  const pts = new Map(), gaps = [], wrong = [];
+  const collect = node => { const c = new Chess(); for (const s of Courses.sansOf(node.opts[0].pgn).slice(0, -1)) c.move(s); pts.set(Courses.posKey(c.fen()), c.fen()); for (const o of node.opts) if (o.next) collect(o.next); };
+  collect(C.tree);
+  let legalN = 0, rareN = 0;
+  for (const [k, fen] of pts) {
+    const legal = new Chess(fen).moves(), N = C.nodes.get(k), R = C.rare.get(k) || [];
+    legalN += legal.length; rareN += R.length;
+    const answered = new Set([...(N ? N.next.keys() : []), ...R.map(r => r.san)]);
+    const miss = legal.filter(m => !answered.has(m));
+    if (miss.length || answered.size !== legal.length || R.length !== new Set(R.map(r => r.san)).size) gaps.push(`${fen.split(' ').slice(0, 2).join(' ')}: ${miss.join(' ') || 'extra or repeated answers'}`);
+    for (const r of R) {
+      try {
+        const c = new Chess(fen); c.move(r.san);
+        if (r.reply !== '-') { const M = C.nodes.get(Courses.posKey(c.fen())), m = c.move(r.reply); if (M && M.next.size && [...M.next.keys()][0] !== m.san) wrong.push(r.san + ' ' + r.reply + ' (the course plays ' + [...M.next.keys()][0] + ')'); }
+        if (!Courses.rareNote(fen, r, Chess) || /\u2014/.test(Courses.rareNote(fen, r, Chess))) wrong.push(r.san + ' (note)');
+      } catch (e) { wrong.push(r.san + ' ' + r.reply + ' (illegal)'); }
+    }
+  }
+  check(!gaps.length, `${course.id} tree: all ${legalN} legal opponent moves at its ${pts.size} decision points are answered (${legalN - rareN} by the course, ${rareN} rare) ${gaps.slice(0, 3).join('; ')}`);
+  check(!wrong.length, `${course.id} tree: rare answers are legal, keep the course's move and have notes ${wrong.slice(0, 5).join('; ')}`);
 }
 
 // following games through the London

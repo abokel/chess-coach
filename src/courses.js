@@ -5975,8 +5975,13 @@ const Courses = (() => {
   // Generated lines (src/courses_more.js, made by tools/extend_courses.mjs): the opponent's other replies.
   // The build inlines that file before this one (COURSES_MORE); in Node it is required when present.
   // They are appended to each course after its own lines, already grouped by chapter.
-  const MORE = typeof COURSES_MORE !== 'undefined' ? COURSES_MORE
+  // COURSES_RARE: per course, per tree position (posKey), the answer to every other legal opponent move:
+  // "san reply ev[ via]" items joined by commas (ev = centipawns from the learner's side; via = 't' when the
+  // reply transposes into this course, 's' (or 's/<Stockfish's move>/<its ev>') for the course's usual move
+  // close to Stockfish's choice, or the id of another course that covers the position).
+  const GEN = typeof COURSES_MORE !== 'undefined' ? { lines: COURSES_MORE, rare: typeof COURSES_RARE !== 'undefined' ? COURSES_RARE : {} }
     : (typeof require === 'function' ? (() => { try { return require('./courses_more.js'); } catch (e) { return {}; } })() : {});
+  const MORE = GEN.lines || GEN.rare ? GEN.lines || {} : GEN, RARE = GEN.rare || {}; // (an older file exported the lines alone)
   for (const c of LIST) {
     const have = new Set(c.lines.map(L => L.id));
     if (MORE[c.id]) c.lines = c.lines.concat(MORE[c.id].filter(L => !have.has(L.id)));
@@ -5986,6 +5991,98 @@ const Courses = (() => {
   const noteKey = (ply, san) => Math.floor(ply / 2) + 1 + (ply % 2 ? '...' : '.') + san;
   const sansOf = pgn => pgn.replace(/\d+\.(\.\.)?/g, ' ').trim().split(/\s+/);
   const pgnOf = sans => sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s).join(' ');
+
+  // ---------- what a move does (notes of generated lines and of the rare replies) ----------
+  const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+  const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const sqOf = (f, r) => 'abcdefgh'[f] + (r + 1);
+  const fr = sq => [sq.charCodeAt(0) - 97, +sq[1] - 1];
+  const at = (bd, f, r) => (f < 0 || f > 7 || r < 0 || r > 7) ? undefined : bd[7 - r][f];
+  // squares a piece attacks (sliders stop at the first piece, which they attack)
+  function attacks(bd, sq) {
+    const P = at(bd, ...fr(sq)), [f, r] = fr(sq), out = [];
+    const step = (df, dr, slide) => { for (let k = 1; k < 8; k++) { const x = f + df * k, y = r + dr * k; if (x < 0 || x > 7 || y < 0 || y > 7) break; out.push(sqOf(x, y)); if (!slide || at(bd, x, y)) break; } };
+    if (P.type === 'p') { const d = P.color === 'w' ? 1 : -1; step(-1, d, false); step(1, d, false); }
+    if (P.type === 'n') for (const [a, b] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) step(a, b, false);
+    if (P.type === 'k') for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) step(a, b, false);
+    if (P.type === 'b' || P.type === 'q') for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) step(a, b, true);
+    if (P.type === 'r' || P.type === 'q') for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) step(a, b, true);
+    return out;
+  }
+  const attackedBy = (bd, sq, color) => { const out = []; for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) { const P = at(bd, f, r); if (P && P.color === color && attacks(bd, sqOf(f, r)).includes(sq)) out.push(P); } return out; };
+  const piecesOf = (bd, color) => { const out = []; for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) { const P = at(bd, f, r); if (P && P.color === color) out.push({ ...P, sq: sqOf(f, r) }); } return out; };
+  // a piece is in danger if a cheaper piece attacks it, or it is attacked and not defended
+  const inDanger = (bd, sq, color) => { const P = at(bd, ...fr(sq)), them = attackedBy(bd, sq, color === 'w' ? 'b' : 'w'); if (!them.length || P.type === 'k') return false; return them.some(a => VAL[a.type] < VAL[P.type]) || !attackedBy(bd, sq, color).length; };
+
+  // what a learner move does, as a short phrase list
+  function facts(Chess, before, m, prev) {
+    const bd0 = before.board(), c = new Chess(before.fen()); c.move(m.san);
+    const bd = c.board(), me = m.color, them = me === 'w' ? 'b' : 'w', out = [];
+    const back = me === 'w' ? '1' : '8';
+    if (m.flags.includes('k')) out.push('castles, tucking the king away');
+    else if (m.flags.includes('q')) out.push('castles queenside');
+    else if (m.captured) {
+      if (prev && prev.to === m.to && prev.captured) out.push('recaptures on ' + m.to);
+      else out.push(m.flags.includes('e') ? 'takes en passant' : `takes the ${NAME[m.captured]} on ${m.to}`);
+    } else if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === back) {
+      const central = 'cdef'.includes(m.to[0]);
+      if (m.piece === 'b' && ['b2', 'g2', 'b7', 'g7'].includes(m.to)) out.push('fianchettoes the bishop onto the long diagonal');
+      else out.push(`develops the ${NAME[m.piece]}${central && m.piece === 'n' ? ' toward the centre' : ' to ' + m.to}`);
+    } else if (m.piece === 'p' && ['c4', 'd4', 'e4', 'f4', 'c5', 'd5', 'e5', 'f5'].includes(m.to)) {
+      out.push(`stakes a claim in the centre with ${m.san}`);
+    } else if (m.piece === 'q' && m.from === (me === 'w' ? 'd1' : 'd8')) {
+      out.push(`brings the queen out to ${m.to}`);
+    } else if (m.piece === 'n' && ['d4', 'e4', 'd5', 'e5'].includes(m.to) && !inDanger(bd, m.to, me)) {
+      out.push(`puts the knight in the centre on ${m.to}`);
+    } else if (m.piece !== 'p' && m.piece !== 'k' && inDanger(bd0, m.from, me)) {
+      out.push(`moves the ${NAME[m.piece]} out of attack`);
+    } else if (m.piece === 'r' && !piecesOf(bd, me).concat(piecesOf(bd, them)).some(p => p.type === 'p' && p.sq[0] === m.to[0])) {
+      out.push(`puts the rook on the open ${m.to[0]}-file`);
+    } else if (m.piece === 'r' && !piecesOf(bd, me).some(p => p.type === 'p' && p.sq[0] === m.to[0])) {
+      out.push(`puts the rook on the half-open ${m.to[0]}-file`);
+    }
+    if (m.san.includes('#')) { out.push('gives checkmate'); return out; }
+    // a quiet pawn move that takes a square away from an enemy piece (h3 against ...Bg4 or ...Ng4)
+    if (m.piece === 'p' && !m.captured && !out.length) {
+      for (const s of attacks(bd, m.to)) {
+        if (at(bd, ...fr(s))) continue;
+        const who = attackedBy(bd, s, them).filter(P => 'nb'.includes(P.type)).sort((a, b) => VAL[a.type] - VAL[b.type])[0];
+        if (who) { out.push(`keeps the enemy ${NAME[who.type]} off ${s}`); break; }
+      }
+    }
+    // moving a piece off the back rank so the king can castle next
+    const rk = me === 'w' ? '1' : '8', rights = before.fen().split(' ')[2];
+    if (!m.flags.includes('k') && !m.flags.includes('q') && m.piece !== 'k' && m.from[1] === rk && rights.includes(me === 'w' ? 'K' : 'k') && ['f', 'g'].includes(m.from[0])
+      && ['f', 'g'].every(fl => !at(bd, fl.charCodeAt(0) - 97, +rk - 1))) out.push('clears the way to castle');
+    // attacks and pins by the moved piece (a king is never "attacked" here: that is a check)
+    const hits = attacks(bd, m.to).map(s => ({ s, P: at(bd, ...fr(s)) })).filter(x => x.P && x.P.color === them && x.P.type !== 'k')
+      .filter(x => VAL[x.P.type] > VAL[m.piece === 'k' ? 'p' : m.piece] || !attackedBy(bd, x.s, them).length).sort((a, b) => VAL[b.P.type] - VAL[a.P.type]);
+    const check = m.san.includes('+');
+    if (hits.length >= 2 && !m.captured) out.push(`attacks the ${NAME[hits[0].P.type]} and the ${NAME[hits[1].P.type]}${check ? ' with check' : ''}`);
+    else if (hits.length && !(m.captured && hits[0].P.type === 'p')) out.push(hits[0].P.type === 'q' ? `attacks the queen${check ? ' with check' : ''}` : `hits the ${NAME[hits[0].P.type]} on ${hits[0].s}${check ? ' with check' : ''}`);
+    else if (check) out.push('gives check');
+    if ('brq'.includes(m.piece) && !hits.length) {
+      const [f, r] = fr(m.to);
+      const dirs = (m.piece === 'b' ? [] : [[1, 0], [-1, 0], [0, 1], [0, -1]]).concat(m.piece === 'r' ? [] : [[1, 1], [1, -1], [-1, 1], [-1, -1]]);
+      for (const [a, b] of dirs) {
+        let first = null;
+        for (let k = 1; k < 8; k++) {
+          const P = at(bd, f + a * k, r + b * k); if (P === undefined) break; if (!P) continue;
+          if (!first) { if (P.color !== them || P.type === 'k' || P.type === 'p') break; first = { P, s: sqOf(f + a * k, r + b * k) }; continue; }
+          if (P.color === them && VAL[P.type] > VAL[first.P.type] && VAL[P.type] > VAL[m.piece]) out.push(`pins the ${NAME[first.P.type]} on ${first.s} to the ${NAME[P.type]}`);
+          else if (P.color === them && P.type === 'k') out.push(`pins the ${NAME[first.P.type]} on ${first.s} to the king`);
+          break;
+        }
+        if (out.length > 2) break;
+      }
+    }
+    // defends a piece of ours that was in danger
+    if (out.length < 2) for (const p of piecesOf(bd, me)) {
+      if (p.sq === m.to || p.type === 'k' || !inDanger(bd0, p.sq, me) || inDanger(bd, p.sq, me)) continue;
+      if (attacks(bd, m.to).includes(p.sq)) { out.push(`defends the ${NAME[p.type]} on ${p.sq}`); break; }
+    }
+    return out.slice(0, 2);
+  }
 
   // Decision trees cover every reply the course has: each node gets an option for every opponent move the
   // course has in its position that the node doesn't list yet (`auto: true`, after the hand-written ones),
@@ -6048,6 +6145,30 @@ const Courses = (() => {
   // a deep copy of a hand-written tree (build adds auto options to the copy, so the course data stays as written)
   const copyTree = n => n && { ...n, opts: n.opts.map(o => ({ ...o, next: copyTree(o.next) })) };
 
+  // The note for a rare reply (C.rare): what the answer does and Stockfish's verdict, made from facts when shown.
+  // fen = the position before the opponent's move, r = {san, reply, ev, via}.
+  const signed = cp => (cp >= 0 ? '+' : '-') + (Math.abs(cp) / 100).toFixed(1);
+  function rareNote(fen, r, Chess) {
+    const c = new Chess(fen), f = fen.split(' '), n = +f[5], w = f[1] === 'w';
+    const opp = (w ? n + '.' : n + '...') + r.san, m1 = c.move(r.san);
+    const before = new Chess(c.fen()), m2 = new Chess(c.fen()).move(r.reply), you = (w ? n + '...' : (n + 1) + '.') + m2.san;
+    const ev = Math.abs(r.ev) >= 29000 ? (r.ev > 0 ? 'you have a forced mate' : 'it is lost') : Math.abs(r.ev) < 25 ? 'it is about level' : 'you are about ' + signed(r.ev);
+    let s;
+    if (r.via[0] === 's') { // the course's usual move, close to Stockfish's choice
+      const [, best, bev] = r.via.split('/');
+      const fs = facts(Chess, before, m2, m1);
+      s = (fs.length ? `${you} ${fs.join(' and ')}. ` : '') + (best ? `Your usual move in this course; Stockfish prefers ${(w ? n + '...' : (n + 1) + '.') + best} (${signed(+bev)}).` : 'Your usual move in this course, about as good as Stockfish\'s choice.');
+    } else if (r.via === 't') s = `${opp} transposes into your course.`;
+    else if (r.via) s = `Your ${(LIST.find(x => x.id === r.via) || { name: r.via }).name} course covers this position.`;
+    else if (m2.san.includes('#')) s = `${opp} allows checkmate: ${you}.`;
+    else if (m2.captured && VAL[m2.captured] >= 3 && r.ev >= 200) s = `${opp} drops the ${NAME[m2.captured]}: ${you} takes it.`;
+    else {
+      const fs = facts(Chess, before, m2, m1);
+      s = fs.length ? `${you} ${fs.join(' and ')}.` : `${you} is Stockfish's answer.`;
+    }
+    return `${s} Stockfish: ${ev}.`;
+  }
+
   // Parse every line and merge them into a tree: posKey -> { fen, next: Map(san -> {san, uci, lines, note}) }.
   function build(course, Chess) {
     const nodes = new Map(), c = new Chess(), memo = new Map(), start = c.fen();
@@ -6077,7 +6198,8 @@ const Courses = (() => {
     });
     lines.forEach(L => L.plies.forEach(p => { p.note = nodes.get(posKey(p.fen)).next.get(p.san).note; }));
     const tree = course.tree && autoTree(copyTree(course.tree), nodes, course.color, Chess);
-    return { ...course, nodes, lines, tree, byId: new Map(lines.map(l => [l.id, l])) };
+    const rare = new Map(Object.entries(RARE[course.id] || {}).map(([k, v]) => [k, v.split(',').map(x => { const [san, reply, ev, via] = x.split(' '); return { san, reply, ev: +ev, via: via || '' }; })]));
+    return { ...course, nodes, lines, tree, rare, byId: new Map(lines.map(l => [l.id, l])) };
   }
 
   // Positions where the learner would have more than one course move (a broken repertoire).
@@ -6352,6 +6474,6 @@ const Courses = (() => {
     return { white, black };
   }
 
-  return { LIST, MORE, ENDGAMES, EG_SECTIONS, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
+  return { LIST, MORE, RARE, facts, rareNote, ENDGAMES, EG_SECTIONS, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
 })();
 if (typeof module !== 'undefined') module.exports = Courses;
