@@ -4468,34 +4468,92 @@ const Courses = (() => {
     return st.box >= 3 ? 'learned' : 'learning';
   }
 
-  // Endgame drills: play them out against full-strength Stockfish. Every position was checked with
-  // Stockfish at depth 24 (wins are winning, draws are drawn); move limits leave room to spare.
-  // goal: mate = deliver checkmate, promote = queen a pawn and stay clearly winning, draw = hold.
+  // Endgame drills, grouped by section (EG_SECTIONS, in this order; the file keeps each section together).
+  // Each: id (progress key in meta/endgames), name, section, fen, me (the learner's side, default: the side to
+  // move), goal ({type: 'mate' | 'promote' | 'draw', moves}), task (one line) and explain (the technique, shown
+  // before the drill starts and in play mode). Every position was checked with Stockfish at depth 24: the wins
+  // are winning for the learner, the draws are level with the learner defending; move limits leave room.
+  const EG_SECTIONS = ['Basic mates', 'King and pawn', 'Rook endings', 'Queen vs pawn', 'Minor pieces'];
   const ENDGAMES = [
-    { id: 'two-rooks', name: 'Two-rook ladder', fen: '8/8/3k4/8/8/8/8/R3K2R w - - 0 1', goal: { type: 'mate', moves: 10 },
+    { id: 'two-rooks', section: 'Basic mates', name: 'Two-rook ladder', fen: '8/8/3k4/8/8/8/8/R3K2R w - - 0 1', goal: { type: 'mate', moves: 10 },
       task: 'Checkmate within 10 moves.',
-      tip: 'The rooks take turns: one cuts the king off along a rank, the other checks it one rank further back. Walk it to the edge. If the king attacks a rook, move that rook far away along the same rank.' },
-    { id: 'kq-k', name: 'King and queen vs king', fen: '8/8/8/3k4/8/8/8/4K2Q w - - 0 1', goal: { type: 'mate', moves: 16 },
+      explain: 'The rooks take turns: one cuts the king off along a rank, the other checks it one rank further back. Walk it to the edge like climbing down a ladder. If the king attacks a rook, move that rook far away along the same rank, to the other side of the board, and carry on. Your own king is not needed at all.' },
+    { id: 'kq-k', section: 'Basic mates', name: 'King and queen vs king', fen: '8/8/8/4k3/8/8/8/4K2Q w - - 0 1', goal: { type: 'mate', moves: 16 },
       task: 'Checkmate within 16 moves.',
-      tip: 'Put the queen a knight\'s move away from the king to shrink its box, follow it as it moves, then bring your own king up. Careful at the edge: always leave the king a square, or it is stalemate.' },
-    { id: 'kr-k', name: 'King and rook vs king', fen: '8/8/8/4k3/8/8/8/R3K3 w - - 0 1', goal: { type: 'mate', moves: 25 },
+      explain: 'Put the queen a knight\'s move away from the enemy king to shrink its box, and follow it each time it moves, so the box only gets smaller. Once the king is stuck on the edge, bring your own king up next to it and mate. Careful at the edge: always leave the king a square to move to, or it is stalemate.' },
+    { id: 'kr-k', section: 'Basic mates', name: 'King and rook vs king', fen: '8/8/8/4k3/8/8/8/R3K3 w - - 0 1', goal: { type: 'mate', moves: 25 },
       task: 'Checkmate within 25 moves.',
-      tip: 'Cut the king off with the rook, then bring your king up to face it (opposition). Check only when the kings stand opposite each other. When it is not time to check, make a waiting move with the rook along its line.' },
-    { id: 'kp-k', name: 'King and pawn: the spare tempo', fen: '8/8/4k3/8/4K3/8/4P3/8 w - - 0 1', goal: { type: 'promote', moves: 15 },
+      explain: 'Cut the king off with the rook, then bring your king up to face it (opposition). Check only when the kings stand opposite each other: then the rook pushes the king back one line. When it is not time to check, make a waiting move with the rook along its line, far from the enemy king, and repeat until the king is on the edge.' },
+    { id: 'kbb-k', section: 'Basic mates', name: 'Two bishops vs king', fen: '8/8/8/4k3/8/8/8/2B1KB2 w - - 0 1', goal: { type: 'mate', moves: 30 },
+      task: 'Checkmate within 30 moves.',
+      explain: 'Side by side, the two bishops make a wall the king cannot cross: on neighbouring diagonals they cut off two diagonals at once. Bring your king up to help, push the enemy king to the edge and then into a corner, moving the bishops a step closer each time. The mate comes in the corner with both bishops checking in turn. Watch out for stalemate when the king has only one or two squares left.' },
+    { id: 'kbn-k', section: 'Basic mates', name: 'Bishop and knight vs king', fen: '8/8/8/4k3/8/8/8/1N2KB2 w - - 0 1', goal: { type: 'mate', moves: 50 },
+      task: 'Checkmate within 50 moves.',
+      explain: 'The hardest basic mate, and 50 moves is all the rules allow: you can only mate in a corner the bishop covers (h1 or a8 for this light-squared bishop). First push the king to the edge with all three pieces together. If it runs to a dark corner, drive it along the edge to a light one with the W manoeuvre: the knight jumps in the shape of a W (for example Nf7, Ne5, Nd7, Nc5) while the bishop and king hold the escape squares. Keep the pieces close together and leave the king as few squares as you can.' },
+    { id: 'kq-kr', section: 'Basic mates', name: 'Queen vs rook', fen: '8/8/3rk3/8/4K3/2Q5/8/8 w - - 0 1', goal: { type: 'mate', moves: 45 },
+      task: 'Win: checkmate within 45 moves.',
+      explain: 'The queen wins, but the rook can fight for a long time. Use queen and king together to push the enemy king to the edge, and always check that the rook has no fork or skewer of your king and queen. The winning trick is to reach a position where the defender has to move and the rook must leave its king: then a queen check forks king and rook, or the rook is lost to a series of checks. Do not chase with checks that let the rook come back to its king.' },
+
+    { id: 'kp-k', section: 'King and pawn', name: 'King and pawn: the spare tempo', fen: '8/8/4k3/8/4K3/8/4P3/8 w - - 0 1', goal: { type: 'promote', moves: 15 },
       task: 'Promote the pawn and keep the win.',
-      tip: 'Your king goes in front of the pawn, not behind it. Win the opposition: kings face each other with one square between them and the opponent to move. The pawn on e2 can spend a move (e3) to give the move to Black.' },
-    { id: 'king-sixth', name: 'King on the sixth rank', fen: '4k3/8/4K3/4P3/8/8/8/8 w - - 0 1', goal: { type: 'promote', moves: 12 },
+      explain: 'Your king goes in front of the pawn, not behind it. Win the opposition: the kings face each other with one square between them and the opponent to move. Here the pawn on e2 can spend a move (e3) to give the move to Black when you need it. Push the pawn only once your king controls the squares in front of it.' },
+    { id: 'kp-keysq', section: 'King and pawn', name: 'Key squares: king first', fen: '8/8/4k3/8/8/2K5/4P3/8 w - - 0 1', goal: { type: 'promote', moves: 20 },
       task: 'Promote the pawn and keep the win.',
-      tip: 'With your king on the sixth rank in front of the pawn, it is a win whoever moves. Step aside (Kd6 or Kf6) to take the key squares, push only when the pawn is protected, and watch out for stalemate.' },
-    { id: 'lucena', name: 'Lucena position: build a bridge', fen: '1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1', goal: { type: 'promote', moves: 20 },
+      explain: 'Every pawn has key squares: if your king reaches one, the pawn queens whoever is to move. For a pawn on the second, third or fourth rank they are the three squares two ranks in front of it (d4, e4 and f4 for a pawn on e2). Do not push the pawn yet: the pawn is safe far back and keeps spare moves for later. Walk the king to a key square first, diagonally if it is quicker, then take the opposition and escort the pawn home.' },
+    { id: 'king-sixth', section: 'King and pawn', name: 'King on the sixth rank', fen: '4k3/8/4K3/4P3/8/8/8/8 w - - 0 1', goal: { type: 'promote', moves: 12 },
       task: 'Promote the pawn and keep the win.',
-      tip: 'Check the black king one file further away (Rd1+), then bring your rook to the fourth rank (Rd4). Walk your king out; when the checks come, block with the rook: that is the bridge.' },
-    { id: 'philidor', name: 'Philidor position: hold the draw', fen: '4k3/7R/1r6/3KP3/8/8/8/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
-      task: 'You are Black. Hold the draw for 25 moves.',
-      tip: 'Keep your rook on the sixth rank so the white king can\'t come forward. As soon as the pawn moves to the sixth, drop the rook to the first rank and check from behind: the king has nowhere to hide.' },
-    { id: 'kp-defend', name: 'Lone king vs king and pawn', fen: '8/8/8/4k3/8/8/4P3/4K3 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
+      explain: 'With your king on the sixth rank in front of the pawn, it is a win whoever moves. Step aside (Kd6 or Kf6) to take the key squares, push only when the pawn is protected, and watch out for stalemate: a pawn on the seventh with the enemy king in front of it and your king behind can leave Black without a move.' },
+    { id: 'kp-defend', section: 'King and pawn', name: 'Lone king vs king and pawn', fen: '8/8/8/4k3/8/8/4P3/4K3 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
       task: 'You are Black. Stop the pawn: hold the draw for 25 moves.',
-      tip: 'Stay in front of the pawn and take the opposition: when the white king steps up, face it with one square between. When the pawn reaches the seventh with check, step right in front of it (...Ke8 against a pawn on e7): then White can only stalemate you or give up the pawn.' },
+      explain: 'Stay in front of the pawn and take the opposition: when the white king steps up, face it with one square between. Go straight back, not to the side, when the pawn pushes. When the pawn reaches the seventh with check, step right in front of it (Ke8 against a pawn on e7): then White can only stalemate you or give up the pawn.' },
+    { id: 'kp-square', section: 'King and pawn', name: 'The square of the pawn', fen: '7K/8/8/8/7k/8/1P6/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 15 },
+      task: 'You are Black. Catch the pawn: hold the draw for 15 moves.',
+      explain: 'Draw a square from the pawn to its promotion square: if your king can step inside it, the king catches the pawn on its own. A pawn on its starting rank can jump two squares, so count it from the third rank: the square of the pawn on b2 runs from b3 to g3 and up to g8 and b8. Step into it at once (to the g-file) and then head straight for the pawn\'s path, diagonally, every move.' },
+    { id: 'kp-outside', section: 'King and pawn', name: 'The outside passed pawn', fen: '8/8/6p1/3k3p/P6P/3K2P1/8/8 w - - 0 1', goal: { type: 'promote', moves: 30 },
+      task: 'Promote a pawn and keep the win.',
+      explain: 'A passed pawn far from the other pawns is a decoy. Push it: the enemy king has to go after it, and while it does, your king walks to the other wing and eats the pawns there. Do not rush your king after the pawns before the decoy has pulled the black king away, and keep your own kingside pawns where the black king cannot win them.' },
+    { id: 'kp-triangle', section: 'King and pawn', name: 'Triangulation: lose a move', fen: '8/3k4/2p5/2P5/4K3/8/8/8 w - - 0 1', goal: { type: 'promote', moves: 30 },
+      task: 'Promote a pawn and keep the win.',
+      explain: 'The black king guards c6 from d7 and keeps your king out from e7. With your king on e5 and his on e7, the side to move is in zugzwang: if Black has to move, his king must give way and yours walks in to d6 or round to the c6 pawn; if you have to move, nothing can be done. Going there directly (Ke5) hands Black the right reply (Ke7). So lose a move by walking a triangle: Kf5 first, and after Ke7 step back to e5. Now the same position has Black to move. Win the c6 pawn, then promote yours.' },
+    { id: 'kp-break', section: 'King and pawn', name: 'Pawn breakthrough', fen: '8/ppp3k1/8/PPP5/8/8/8/6K1 w - - 0 1', goal: { type: 'promote', moves: 12 },
+      task: 'Break through and promote a pawn.',
+      explain: 'Three pawns against three, the kings far away: the pawn in the middle sacrifices itself first. After b6, if cxb6 then a6 and bxa6 c6, or if axb6 then c6 and bxc6 a6, and one pawn runs through to queen before the black king gets back. Only the middle pawn starts it: the same idea from the side, or a king move, lets Black play b6 and close everything.' },
+
+    { id: 'lucena', section: 'Rook endings', name: 'Lucena position: build a bridge', fen: '1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1', goal: { type: 'promote', moves: 20 },
+      task: 'Promote the pawn and keep the win.',
+      explain: 'Your king is stuck in front of the pawn. First check the black king one file further away (Rd1+), then bring your rook to the fourth rank (Rd4). Walk your king out; when the checks from behind come, step towards the rook and block the last check with it: that is the bridge, and the pawn queens.' },
+    { id: 'philidor', section: 'Rook endings', name: 'Philidor position: hold the draw', fen: '4k3/7R/1r6/3KP3/8/8/8/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
+      task: 'You are Black. Hold the draw for 25 moves.',
+      explain: 'Keep your king in front of the pawn and your rook on the sixth rank, so the white king cannot come forward. As soon as the pawn moves to the sixth, the king has lost its shelter: drop the rook to the first rank and check from behind. The king has nowhere to hide from the checks.' },
+    { id: 'vancura', section: 'Rook endings', name: 'Vancura position: rook pawn', fen: 'R7/6k1/P4r2/1K6/8/8/8/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
+      task: 'You are Black. Hold the draw for 25 moves.',
+      explain: 'Against a rook pawn on the sixth with the rook in front of it, attack the pawn from the side: your rook on the sixth rank ties the white rook to a8 and the king to the pawn. Check the white king from the side whenever it comes near (Rf5+ here), and come back to the sixth rank behind it. Keep your king on g7 or h7 and do not walk it towards the pawn: from there it covers the squares the white rook needs to free itself.' },
+    { id: 'rook-pawn', section: 'Rook endings', name: 'Rook vs pawn: bring the king back', fen: '7K/8/8/4p3/4k3/8/8/R7 w - - 0 1', goal: { type: 'mate', moves: 50 },
+      task: 'Win the pawn, then checkmate within 50 moves.',
+      explain: 'A rook beats a pawn when your king gets back in time. Start with the king (Kg7, then down the board diagonally), not the rook: checks just drive the black king where it wants to go. Use the rook to cut the black king off along a rank or file, so it cannot shepherd the pawn, take the pawn when your king arrives, then mate with king and rook.' },
+    { id: 'rook-cutoff', section: 'Rook endings', name: 'Cut the king off', fen: '6r1/8/2k5/8/5P2/5K2/8/4R3 w - - 0 1', goal: { type: 'promote', moves: 40 },
+      task: 'Promote the pawn and keep the win.',
+      explain: 'In rook and pawn against rook, the defending king is the best defender. Cut it off: put your rook on a file between the enemy king and your pawn (Rd1 here), so the king can never reach the pawn. With the king cut off by two files, the win is simple: walk your king and pawn up together, keep the king in front of or beside the pawn, and when the checks come from behind or the side, step towards your rook or block a check with it. Do not let the rook leave the d-file until the pawn is safe.' },
+    { id: 'rook-behind', section: 'Rook endings', name: 'Rook behind the passed pawn', fen: '8/r7/P4kp1/7p/7P/5KP1/8/R7 w - - 0 1', goal: { type: 'promote', moves: 50 },
+      task: 'Promote a pawn and keep the win.',
+      explain: 'Rooks belong behind passed pawns. Your rook on a1 protects the pawn and gets stronger the further it goes, while the black rook in front of it is stuck. The black king has to choose: stay near the kingside and let your king help the pawn, or go after the pawn and give up its own pawns. Bring your king to the wing the black king leaves.' },
+
+    { id: 'q-vs-d', section: 'Queen vs pawn', name: 'Queen vs pawn on the seventh', fen: 'K7/8/8/7Q/8/8/2kp4/8 w - - 0 1', goal: { type: 'mate', moves: 45 },
+      task: 'Win the pawn, then checkmate within 45 moves.',
+      explain: 'Against a centre or knight pawn on the seventh, the queen wins. Check, or pin, until the black king has to stand in front of its own pawn (on d1). That blocks the pawn for one move: use it to bring your king one step closer. Repeat until your king is near enough, then take the pawn and mate.' },
+    { id: 'q-vs-c', section: 'Queen vs pawn', name: 'Queen vs bishop pawn: stalemate trick', fen: '7K/8/8/8/8/8/1kp3Q1/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
+      task: 'You are Black. Hold the draw for 25 moves.',
+      explain: 'Against a bishop or rook pawn on the seventh, with the white king far away, the queen cannot win. When White forces your king in front of the pawn, go to the corner instead (Ka1 with a c-pawn): if the queen takes the pawn, it is stalemate, and if it waits, you threaten to queen again. With a rook pawn the corner is a stalemate trap too. Never let your king be pushed away from the pawn.' },
+
+    { id: 'wrong-bishop', section: 'Minor pieces', name: 'Wrong bishop and rook pawn', fen: '8/4k3/8/4K2P/8/3B4/8/8 b - - 0 1', me: 'b', goal: { type: 'draw', moves: 25 },
+      task: 'You are Black. Hold the draw for 25 moves.',
+      explain: 'A rook pawn with a bishop that does not cover its promotion square (a light bishop for h8) cannot win if your king reaches the corner. Run for h8 at once, by f7 or f8 and g8, and stay in the corner: the bishop can never drive you out of it, and stalemate is not your problem. Do not step towards the white king or the centre.' },
+    { id: 'bishop-knight', section: 'Minor pieces', name: 'Bishop vs knight: both wings', fen: '8/4np2/3k2p1/P6p/3K3P/3B2P1/5P2/8 w - - 0 1', goal: { type: 'promote', moves: 40 },
+      task: 'Promote a pawn and keep the win.',
+      explain: 'With pawns on both wings, a bishop beats a knight: it covers both sides of the board at once, while the knight needs several moves to get from one wing to the other. Push the outside a-pawn so that the black king or knight has to watch it. Then use your king and bishop on the other wing: the black king cannot guard its kingside pawns and stop the a-pawn at the same time. Keep your own pawns safe from the knight, and do not trade the bishop for the knight unless the pawn ending is a clear win.' },
+    { id: 'knight-pawn', section: 'Minor pieces', name: 'Knight vs pawn: hold it', fen: '7K/8/8/2N5/8/p7/1k6/8 w - - 0 1', goal: { type: 'draw', moves: 20 },
+      task: 'Stop the pawn with the knight: hold the draw for 20 moves.',
+      explain: 'A knight can stop a pawn on its own if it controls a square in front of the pawn, and against a rook pawn it must be careful, since the corner leaves it few squares. Check the king away and keep the knight in touch with a2 and a1 (Nd3+ here, then from b4, c1 or c3). If the king takes your knight, only a lone pawn is left, so keep the knight out of its reach: a check or a fork often wins a tempo. Giving the knight for the pawn is fine: a lone king cannot lose.' },
   ];
 
   // ---------- opponent prep ----------
@@ -4623,6 +4681,6 @@ const Courses = (() => {
     return { white, black };
   }
 
-  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
+  return { LIST, ENDGAMES, EG_SECTIONS, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
 })();
 if (typeof module !== 'undefined') module.exports = Courses;

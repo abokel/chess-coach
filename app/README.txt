@@ -71,8 +71,10 @@ USE IT
      play this, you play that"). Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
      With a report built, it also shows where your own games left the course.
-     Endgame drills (mates, king and pawn, Lucena, Philidor) are played against
-     full-strength Stockfish, and you can play a full game at 7 strength levels.
+     25 endgame drills in five sections (basic mates, king and pawn, rook endings,
+     queen vs pawn, minor pieces) are played against full-strength Stockfish; each
+     explains its technique before you start. You can also play a full game at 7
+     strength levels.
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
      It also recommends what to play: a first move as White and a defence as Black,
