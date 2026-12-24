@@ -79,7 +79,9 @@ USE IT
      (the Van Geet), a course against the English, the Reti and other first
      moves, and one just for 1.Nf3 (the Reti and the King's Indian Attack). Each
      has a decision tree ("if they
-     play this, you play that"). Step through each line
+     play this, you play that") that answers every legal move: "All 20 replies
+     covered" lists the course's moves, the other common replies (extra lines to
+     learn and drill) and every rare move with your best answer. Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
      With a report built, it also shows where your own games left the course.
      25 endgame drills in five sections (basic mates, king and pawn, rook endings,

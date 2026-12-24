@@ -15,8 +15,11 @@
 //   STOCKFISH=/path/to/stockfish node tools/extend_courses.mjs            # every course
 //   STOCKFISH=/path/to/stockfish node tools/extend_courses.mjs alapin     # one course (replaces only its lines)
 //   node tools/extend_courses.mjs --dry london                            # count candidates, no engine
+//   STOCKFISH=... node tools/extend_courses.mjs --rare-only vsd4          # keep vsd4's generated lines, redo its rare answers
+//   node tools/extend_courses.mjs --merge a/courses_more.js,b/courses_more.js [ids]   # take those courses from other runs
 // Options: --cache DIR (or EXTEND_CACHE; default <tmp>/chess-coach-extend) holds the database TSVs and
-// every engine result, so re-runs are fast and give the same lines. One engine, Threads 1, Hash 64.
+// every engine result, so re-runs are fast and give the same lines. --jobs N (or EXTEND_JOBS) runs N engines
+// (Threads 1, Hash 64 each; default 1): the courses' lines are built in parallel, then each course's rare answers.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -43,7 +46,9 @@ const STYLE_EP = 0.04, STYLE_SAME = 0.015, STYLE_MIN = -60;
 const args = process.argv.slice(2);
 const flag = n => { const i = args.indexOf(n); if (i < 0) return null; args.splice(i, 1); return true; };
 const opt = n => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
-const DRY = flag('--dry');
+const DRY = flag('--dry'), RARE_ONLY = flag('--rare-only');
+const MERGE = opt('--merge');
+const JOBS = Math.max(1, +(opt('--jobs') || process.env.EXTEND_JOBS || 1));
 const CACHE = opt('--cache') || process.env.EXTEND_CACHE || path.join(os.tmpdir(), 'chess-coach-extend');
 fs.mkdirSync(CACHE, { recursive: true });
 
@@ -134,19 +139,30 @@ class Engine {
 const CFILE = path.join(CACHE, 'engine.jsonl');
 const ECACHE = new Map();
 if (fs.existsSync(CFILE)) for (const l of fs.readFileSync(CFILE, 'utf8').split('\n')) { if (!l) continue; try { const [k, v] = JSON.parse(l); ECACHE.set(k, v); } catch { /* a torn last line */ } }
-let ENG = null, searches = 0, cached = 0;
+// a pool of JOBS engines (--jobs N, default 1): searches queue for a free one; the same search asked twice
+// while it runs is done once
+const POOL = [], IDLE = [], QUEUE = [], RUNNING = new Map();
+let searches = 0, cached = 0;
+async function engine() {
+  if (IDLE.length) return IDLE.pop();
+  if (POOL.length < JOBS) {
+    const bin = process.env.STOCKFISH;
+    if (!bin || !fs.existsSync(bin)) { console.error('Set STOCKFISH to a Stockfish binary.'); process.exit(1); }
+    const E = new Engine(bin); POOL.push(E); await E.init(); return E;
+  }
+  return new Promise(res => QUEUE.push(res));
+}
+const release = E => { const next = QUEUE.shift(); if (next) next(E); else IDLE.push(E); };
 async function analyse(fen, depth, multipv = 1, only = '') {
   const key = fen.split(' ').slice(0, 4).join(' ') + '|' + depth + '|' + multipv + (only ? '|' + only : '');
   if (ECACHE.has(key)) { cached++; return ECACHE.get(key); }
-  if (!ENG) {
-    const bin = process.env.STOCKFISH;
-    if (!bin || !fs.existsSync(bin)) { console.error('Set STOCKFISH to a Stockfish binary.'); process.exit(1); }
-    ENG = new Engine(bin); await ENG.init();
-  }
-  const r = await ENG.search(fen, depth, multipv, only);
-  searches++;
-  ECACHE.set(key, r); fs.appendFileSync(CFILE, JSON.stringify([key, r]) + '\n');
-  return r;
+  if (RUNNING.has(key)) return RUNNING.get(key);
+  const job = (async () => {
+    const E = await engine();
+    try { return await E.search(fen, depth, multipv, only); } finally { release(E); }
+  })().then(r => { searches++; ECACHE.set(key, r); RUNNING.delete(key); fs.appendFileSync(CFILE, JSON.stringify([key, r]) + '\n'); return r; });
+  RUNNING.set(key, job);
+  return job;
 }
 
 // ---------- notes from facts ----------
@@ -322,7 +338,7 @@ async function buildLine(P, dev, { DB, mine, seen, me, course }) {
 // one-move answer: the course's own move if it transposes into the course, another course's move (same colour)
 // if that course covers the position, else Stockfish's best at RARE_DEPTH. Stored compactly; the page writes
 // the note from facts when it is shown (Courses.rareNote).
-const RARE_DEPTH = 14;
+const RARE_DEPTH = 16;
 const handOf = c => { const ids = new Set((MORE[c.id] || []).map(L => L.id)); return c.lines.filter(L => !ids.has(L.id)); };
 async function rareAnswers(course, lines, all) {
   const t0 = Date.now();
@@ -339,38 +355,45 @@ async function rareAnswers(course, lines, all) {
     .map(c => Courses.build({ ...c, tree: null, lines: handOf(c).concat(all[c.id] || []) }, Chess));
   const out = {};
   let legal = 0, rare = 0;
-  for (const [k, fen] of pts) {
-    const N = C.nodes.get(k), items = [];
+  // every move of every decision point at once: the engine pool takes the searches in turn
+  const answer = async (fen, m, usual, C) => {
+    const c = new Chess(fen); c.move(m.san);
+    if (c.isGameOver()) return [m.san, '-', c.isCheckmate() ? -30000 : 0, ''];
+    const k2 = posKey(c.fen()), M = C.nodes.get(k2), O = !(M && M.next.size) && others.find(o => { const x = o.nodes.get(k2); return x && x.next.size; });
+    let reply = M && M.next.size ? [...M.next.keys()][0] : O ? [...O.nodes.get(k2).next.keys()][0] : null, ev;
+    let via = !reply ? '' : M && M.next.size ? 't' : O.id;
+    if (reply) {
+      const x = new Chess(c.fen()).move(reply);
+      ev = (await analyse(c.fen(), RARE_DEPTH, 1, x.from + x.to + (x.promotion || '')))[0].cp;
+    } else {
+      const r = (await analyse(c.fen(), RARE_DEPTH, 1))[0];
+      reply = new Chess(c.fen()).move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] }).san; ev = r.cp;
+      // the usual course move instead, when Stockfish rates it close enough (the same rule as in the lines)
+      const u = usual && usual[0] !== reply && c.moves({ verbose: true }).find(x => x.san === usual[0]);
+      if (u) {
+        const q = (await analyse(c.fen(), RARE_DEPTH, 1, u.from + u.to + (u.promotion || '')))[0];
+        if (q && ep(ev) - ep(q.cp) <= STYLE_EP && q.cp >= STYLE_MIN) { via = ep(ev) - ep(q.cp) > STYLE_SAME ? `s/${reply}/${ev}` : 's'; reply = u.san; ev = q.cp; }
+      }
+    }
+    return [m.san, reply, ev, via];
+  };
+  let done = 0;
+  const point = async ([k, fen]) => {
+    const N = C.nodes.get(k);
     // the course's usual answer here (its most common move after the opponent's choices it has), as in the lines
     const sib = new Map();
     if (N) for (const E of N.next.values()) { const M = C.nodes.get(posKey(E.after)); const mv = M && [...M.next.keys()][0]; if (mv) sib.set(mv, (sib.get(mv) || 0) + 1); }
     const usual = [...sib].sort((a, b) => b[1] - a[1])[0];
-    for (const m of new Chess(fen).moves({ verbose: true })) {
-      legal++;
-      if (N && N.next.has(m.san)) continue;
-      const c = new Chess(fen); c.move(m.san);
-      rare++;
-      if (c.isGameOver()) { items.push([m.san, '-', c.isCheckmate() ? -30000 : 0, '']); continue; }
-      const k2 = posKey(c.fen()), M = C.nodes.get(k2), O = !(M && M.next.size) && others.find(o => { const x = o.nodes.get(k2); return x && x.next.size; });
-      let reply = M && M.next.size ? [...M.next.keys()][0] : O ? [...O.nodes.get(k2).next.keys()][0] : null, ev;
-      let via = !reply ? '' : M && M.next.size ? 't' : O.id;
-      if (reply) {
-        const x = new Chess(c.fen()).move(reply);
-        ev = (await analyse(c.fen(), RARE_DEPTH, 1, x.from + x.to + (x.promotion || '')))[0].cp;
-      } else {
-        const r = (await analyse(c.fen(), RARE_DEPTH, 1))[0];
-        reply = new Chess(c.fen()).move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] }).san; ev = r.cp;
-        // the usual course move instead, when Stockfish rates it close enough (the same rule as in the lines)
-        const u = usual && usual[0] !== reply && c.moves({ verbose: true }).find(x => x.san === usual[0]);
-        if (u) {
-          const q = (await analyse(c.fen(), RARE_DEPTH, 1, u.from + u.to + (u.promotion || '')))[0];
-          if (q && ep(ev) - ep(q.cp) <= STYLE_EP && q.cp >= STYLE_MIN) { via = ep(ev) - ep(q.cp) > STYLE_SAME ? `s/${reply}/${ev}` : 's'; reply = u.san; ev = q.cp; }
-        }
-      }
-      items.push([m.san, reply, ev, via]);
-    }
+    const moves = new Chess(fen).moves({ verbose: true });
+    legal += moves.length;
+    const todo = moves.filter(m => !(N && N.next.has(m.san)));
+    rare += todo.length;
+    const items = await Promise.all(todo.map(m => answer(fen, m, usual, C)));
+    if (++done % 10 === 0) process.stdout.write(`${course.id} ${done}/${pts.size} `);
+    return [k, items];
+  };
+  for (const [k, items] of await Promise.all([...pts].map(point)))
     if (items.length) out[k] = items.sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : 1)).map(x => (x[3] ? x : x.slice(0, 3)).join(' ')).join(',');
-  }
   console.log(`${course.id}: ${pts.size} decision points, ${legal} legal moves, ${legal - rare} in the course, ${rare} rare answers, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   return { out, pts: pts.size, legal, rare };
 }
@@ -398,15 +421,35 @@ function write(all, rare) {
   fs.writeFileSync(OUT, s);
 }
 
-const DB = loadDb();
-const all = { ...MORE }, rare = { ...(Courses.RARE || {}) };
-for (const id of want) {
-  const course = Courses.LIST.find(c => c.id === id);
-  const lines = await extend(course, DB);
-  if (!lines) continue;
-  all[id] = lines;
-  rare[id] = (await rareAnswers(course, lines, all)).out;
+if (MERGE) { // take the listed courses (default: every course in each file) from other runs' courses_more.js files
+  const all = { ...MORE }, rare = { ...(Courses.RARE || {}) };
+  for (const f of MERGE.split(',')) {
+    const g = require(path.resolve(f)), ids = args.length ? want : Object.keys(g.rare || {});
+    for (const id of ids) {
+      if (!(g.lines || {})[id]) { console.log(`${f}: no lines for ${id}`); continue; }
+      all[id] = g.lines[id]; rare[id] = (g.rare || {})[id] || {};
+      console.log(`${f}: ${id}: ${all[id].length} lines, ${Object.keys(rare[id]).length} decision points with rare answers`);
+    }
+  }
   write(all, rare);
+  process.exit(0);
 }
-if (ENG) ENG.quit();
-if (!DRY) console.log(`done: ${searches} searches, ${cached} from the cache (${CACHE})`);
+const DB = RARE_ONLY ? null : loadDb();
+const all = { ...MORE }, rare = { ...(Courses.RARE || {}) }, T0 = Date.now();
+// the lines of every course first (in parallel: each course walks its own positions), then the rare answers,
+// which look at the other courses' lines (a rare move can lead into a position another course covers)
+const got = RARE_ONLY ? want.map(id => MORE[id] || null) : await Promise.all(want.map(id => extend(Courses.LIST.find(c => c.id === id), DB)));
+want.forEach((id, i) => { if (got[i]) all[id] = got[i]; });
+if (!DRY) {
+  write(all, rare);
+  const stats = [];
+  for (const id of want) {
+    const r = await rareAnswers(Courses.LIST.find(c => c.id === id), all[id] || [], all);
+    rare[id] = r.out; stats.push([id, r.pts, r.legal, r.legal - r.rare, r.rare, (all[id] || []).length]);
+    write(all, rare);
+  }
+  console.log('\ncourse      points  legal  course   rare  lines');
+  for (const x of stats) console.log(x[0].padEnd(10) + x.slice(1).map(v => String(v).padStart(7)).join(''));
+}
+for (const E of POOL) E.quit();
+if (!DRY) console.log(`done in ${((Date.now() - T0) / 1000).toFixed(0)} s: ${searches} searches, ${cached} from the cache (${CACHE})`);

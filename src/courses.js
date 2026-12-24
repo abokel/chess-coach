@@ -9257,6 +9257,7 @@ const Courses = (() => {
   function rareNote(fen, r, Chess) {
     const c = new Chess(fen), f = fen.split(' '), n = +f[5], w = f[1] === 'w';
     const opp = (w ? n + '.' : n + '...') + r.san, m1 = c.move(r.san);
+    if (r.reply === '-') return c.isCheckmate() ? `${opp} is checkmate.` : `${opp} ends the game in a draw.`;
     const before = new Chess(c.fen()), m2 = new Chess(c.fen()).move(r.reply), you = (w ? n + '...' : (n + 1) + '.') + m2.san;
     const ev = Math.abs(r.ev) >= 29000 ? (r.ev > 0 ? 'you have a forced mate' : 'it is lost') : Math.abs(r.ev) < 25 ? 'it is about level' : 'you are about ' + signed(r.ev);
     let s;

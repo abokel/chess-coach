@@ -5704,6 +5704,7 @@ const DT = { id: '', path: [], peek: null, more: new Set(), rare: null };
 // in your course (hand-written lines), other common replies (generated lines, `auto` options with an x- line)
 // and every other move (C.rare: a one-move answer each). DT.rare = {k, i}, the rare answer shown on the board.
 const DT_LIM = 8;
+window.ChessCoach.DT = DT;
 const dtPgn = sans => sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s).join(' ');
 const dtCommon = o => o.auto && /^x-/.test(o.line || '');
 function dtInfo(node) { // the position before the opponent's choice, its legal move count and the rare answers there
@@ -5755,7 +5756,7 @@ function dtShow(o) {
   $('dtboard').innerHTML = boardHtml({ fen: b.fen(), hl: last ? [last.from, last.to] : [], arrows: m ? [{ uci: m.from + m.to + (m.promotion || ''), color: GREEN }] : [] }, C.color === 'b');
   const path = movesText(sans.map(san => ({ san })));
   const L = o.line && C.byId.get(o.line);
-  $('dtcap').innerHTML = `<span class="path">${esc(path)}</span>Play <span class="dtmv">${dtNum(o.pgn)}${esc(o.play)}</span>. ${esc(o.why)}`
+  $('dtcap').innerHTML = `<span class="path">${esc(path)}</span>${m ? `Play <span class="dtmv">${dtNum(o.pgn)}${esc(o.play)}</span>. ` : ''}${esc(o.why)}`
     + (L ? `<div class="row" style="margin-top:8px"><button class="btn" data-line="${esc(L.id)}">${lstat(L) === 'new' ? 'Learn' : 'Drill'} this line: ${esc(L.name)}</button></div>` : '');
 }
 function renderDTree() {
