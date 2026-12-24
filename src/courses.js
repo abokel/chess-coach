@@ -4722,6 +4722,10 @@ const Courses = (() => {
           '4.cxd4': 'Take back: a full centre.',
           '5.Nc3': 'Develop. Nb5 against the queen on c7 is in the air.',
           '6.d5': 'Push with a tempo: the knight has to move, and Nb5 comes next.'
+        } },
+    ],
+  };
+
   const FRENCHW = {
     id: 'frenchw', name: 'French: Advance (3.e5)', color: 'w', sig: ['e4', 'e5'],
     match: ['1.e4 e6'],
