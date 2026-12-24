@@ -80,7 +80,8 @@ USE IT
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
      It also recommends what to play: a first move as White and a defence as Black,
-     from how they score, plus tips on how to beat them.
+     from how they score, plus tips on how to beat them. "Prep sheet" puts it all on
+     one page to read on your phone before the game (copy it as text or print it).
      "Practice bots": after scouting a player, "Build the bot" analyzes some of their
      games and makes a bot that plays their openings (as often as they played them),
      makes mistakes about as often as they do, and leans to their style. Play it as

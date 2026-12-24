@@ -44,6 +44,17 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .extab{border-collapse:collapse;margin-top:8px}.extab th,.extab td{padding:4px 10px;text-align:left;border-bottom:1px solid var(--line)}
 .exrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:8px}.exrec>div{border:1px solid var(--acc);border-radius:10px;padding:10px 12px;background:var(--panel2)}.exrec .mv{font-size:22px;font-weight:800;margin:2px 0 6px}
 @media(max-width:600px){.exm{grid-template-columns:1fr}.exm .board.mini{width:100%;max-width:260px}}.bkcard h3{margin:14px 0 6px;font-size:16px}.bkcard .row{gap:10px;flex-wrap:wrap}
+.pscard{max-width:760px;margin:0 auto}.pscard h3{margin:0 0 8px;font-size:18px}.pscard p{line-height:1.5;margin:6px 0}.psite{margin:-4px 0 10px}
+.psmeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.psmeta div{background:var(--panel2);border-radius:10px;padding:8px 12px}.psmeta b{display:block;font:800 22px/1.2 Archivo,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.psmeta span{font-size:13px;color:var(--mute)}
+.pssec{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.psplay{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.pspick{border:2px solid var(--acc);border-radius:12px;padding:10px 14px;background:var(--panel2);display:flex;flex-direction:column;gap:4px}.pspick .btn{margin-top:auto;align-self:flex-start}
+.psmv{font:800 28px/1.15 Archivo,sans-serif}.pscourse{font-weight:700}
+.pslist{margin:4px 0;padding-left:20px}.pslist li{margin:6px 0;line-height:1.45}.pstag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-right:4px;white-space:nowrap}
+.psrev{display:grid;gap:8px}.psrev>div{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2)}.psrev>div>span{display:flex;flex-direction:column;min-width:0}.psrev .btn{flex:none;min-width:88px}
+.psbtns{gap:10px;flex-wrap:wrap}.psfoot{border-top:1px solid var(--line);margin-top:16px;padding-top:12px;gap:10px;flex-wrap:wrap}.psfoot .btn{min-height:44px;font-weight:500}
+#pstext{width:100%;margin-top:10px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
+@media(max-width:600px){.psplay,.psmeta{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.psplay{grid-template-columns:minmax(0,1fr)}.psbtns .btn{flex:1 1 100%}.pspick .btn{align-self:stretch}.psrev>div{padding:6px 6px 6px 10px}.psrev .btn{min-width:76px}#psov{padding:12px 8px}.pscard{padding:14px 12px}}
+@media print{html.psopen body>:not(#psov){display:none!important}html.psopen #psov{position:static;overflow:visible;padding:0;background:#fff;color:#000}html.psopen #psov .btn,html.psopen #pstext,html.psopen #psmsg{display:none!important}html.psopen body{overflow:visible!important}html.psopen #psov *{color:#000!important;background:transparent!important;border-color:#999!important}.pscard{border:0;box-shadow:none;max-width:none}.pssec{break-inside:avoid}}
 .bksum{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2);margin:10px 0}
 </style>
 <nav class="tabs" role="tablist"><div class="in">
@@ -68,7 +79,7 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .acct{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px}
 .acct .in{max-width:1240px;margin:0 auto;display:flex;gap:10px 14px;flex-wrap:wrap;align-items:end}
 .acct label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
-@media(max-width:600px){.acct .in{display:grid;grid-template-columns:1fr 1fr;gap:8px}.acct input,.acct select{width:100%}}
+@media(max-width:600px){.acct .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.acct label{min-width:0;grid-template-columns:minmax(0,1fr)}.acct input,.acct select{width:100%;min-width:0}}
 body.ontab-analysis .acct{display:none}
 .acct input{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:16px;color:var(--ink);width:14em;max-width:100%}
 </style>
@@ -1020,6 +1031,14 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 <section id="exov" class="playov" hidden aria-label="Explain this game">
   <div class="card excard"><div class="phead"><h2 id="exh">Explain this game</h2><button class="btn" id="exclose">Close</button></div>
     <div id="exout"></div>
+  </div>
+</section>
+
+<section id="psov" class="playov" hidden aria-label="Prep sheet">
+  <div class="card pscard"><div class="phead"><h2 id="psh">Prep sheet</h2><button class="btn" id="psclose">Close</button></div>
+    <div id="psout"></div>
+    <div class="row psfoot"><button class="btn" id="pscopy">Copy as text</button><button class="btn" id="psprint">Print</button><span class="small" id="psmsg" aria-live="polite"></span></div>
+    <textarea id="pstext" hidden readonly aria-label="The prep sheet as text" rows="12"></textarea>
   </div>
 </section>
 
@@ -4481,6 +4500,23 @@ async function savedPersona(name) {
   const e = BOT.list.find(b => String(b.name).toLowerCase() === String(name || '').toLowerCase());
   return e ? Store.get('meta', 'bot:' + e.id).catch(() => null) : null;
 }
+// Shared by the prep card and the prep sheet: per course of a scout (Courses.prep's P.courses entry)
+// weak spots = a choice they played 3+ times and scored under 40%, 2+ plies in (worst first, up to 3)
+function prepWeak(c) {
+  return c.nodes.filter(nd => nd.path.length >= 2).flatMap(nd => nd.moves.filter(m => m.n >= 3 && m.score < .4).map(m => ({ ...m, path: nd.path }))).sort((a, b) => a.score - b.score).slice(0, 3);
+}
+const prepWeakTxt = m => `after ${prepMoves(m.path)} they play ${m.san} and score only ${pctS(m.score)} (${m.n} games)`;
+// where they leave the course on their move (most often first, up to 4)
+const prepLeft = c => c.left.slice(0, 4);
+const prepLeftTxt = x => `${prepMoves(x.path)} (${x.n})`;
+// lines to review: where their games left the course (2+ plies in, so the line says more than the first
+// move), merged per course line with the games that ended there (up to 4), with the line's name
+function prepReview(c) {
+  const byLine = new Map();
+  for (const r of c.review) if (r.line && r.path.length >= 2) { const e = byLine.get(r.line) || { ...r, n: 0 }; e.n += r.n; byLine.set(r.line, e); }
+  const B = LEARN.built.get(c.id);
+  return [...byLine.values()].sort((a, b) => b.n - a.n).slice(0, 4).map(r => { const Ln = B && B.byId.get(r.line); return { ...r, name: Ln ? Ln.name : r.line }; });
+}
 function prepMoves(path) { return path.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : i === 1 ? '1...' : '') + s).join(' ').replace(/(\d+\.) /g, '$1'); }
 function renderPrep() {
   const { P, user } = PREP.res; if (!P.n) return $('prepout').innerHTML = '';
@@ -4491,6 +4527,7 @@ function renderPrep() {
   const lossTxt = nl ? `Their ${nl} losses: ${[[L.mate, 'checkmated'], [L.resign, 'resigned'], [L.time, 'on time']].filter(x => x[0]).map(([k, t]) => `${pc(k, nl)} ${t}`).join(', ')}${P.lossMedian ? `, after ${P.lossMedian} moves (median)` : ''}.` : 'No losses in these games.';
   let h = `<div class="cstats">${[[P.n, 'games'], [`${P.res.win}-${P.res.draw}-${P.res.loss}`, 'won-drawn-lost'], [`${P.asWhite} / ${P.asBlack}`, 'as White / Black'], [P.tcs.slice(0, 2).map(([t, k]) => `${esc(t)} ${k}`).join(', '), 'time controls']].map(([v, k]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
     <p class="small">${esc(lossTxt)}</p>
+    <div class="row"><button class="btn go" id="psopen">📄 Prep sheet</button><span class="small">Everything on one page, to read on your phone before the game.</span></div>
     <h3>What to play against ${esc(user)}</h3>${recHtml(Courses.recommend(P), user)}
     <div id="preptips"></div>
     <h3>What ${esc(user)} plays</h3><div class="prepgrid">${firsts(P.first.w, sum(P.first.w), 'As White, first move')}${firsts(P.first.e4, sum(P.first.e4), 'As Black against 1.e4')}${firsts(P.first.d4, sum(P.first.d4), 'As Black against 1.d4')}${firsts(P.first.other, sum(P.first.other), 'As Black against other first moves')}</div>`;
@@ -4498,17 +4535,14 @@ function renderPrep() {
   if (!met.length) h += `<p class="small">None of their games reached your courses' positions.</p>`;
   for (const c of met) {
     const nodes = c.nodes.filter(nd => nd.n >= 2 || c.nodes.length <= 3).slice(0, 4);
-    const bad = c.nodes.filter(nd => nd.path.length >= 2).flatMap(nd => nd.moves.filter(m => m.n >= 3 && m.score < .4).map(m => ({ ...m, path: nd.path }))).sort((a, b) => a.score - b.score).slice(0, 3);
+    const bad = prepWeak(c);
     h += `<div class="prepc"><h3>${c.color === 'w' ? '○' : '●'} Your ${esc(c.name)}: ${c.games} of their games</h3>`;
     h += nodes.map(nd => `<div class="pnode">${miniBoard(nd.fen, c.color === 'b')}<div class="mvl"><span class="small">After ${esc(prepMoves(nd.path))} (${nd.n} game${nd.n === 1 ? '' : 's'}) they played:</span>${nd.moves.slice(0, 4).map(m => `<span><b>${esc(m.san)}</b> ${pc(m.n, nd.n)} · they score ${pctS(m.score)} ${m.covered ? `<span class="tagc">in your course</span><button class="btn" data-pline="${esc(m.lines[0])}" data-pcourse="${c.id}">Drill</button>` : `<span class="tagc no">not covered</span>`}</span>`).join('')}</div></div>`).join('');
-    if (bad.length) h += `<p class="small"><b>Their weak spots:</b> ${bad.map(m => `after ${esc(prepMoves(m.path))} they play ${esc(m.san)} and score only ${pctS(m.score)} (${m.n} games)`).join('; ')}.</p>`;
-    if (c.left.length) h += `<p class="small"><b>They leave your course with:</b> ${c.left.slice(0, 4).map(x => `${esc(prepMoves(x.path))} (${x.n})`).join(', ')}. Be ready to play on your own there.</p>`;
-    // lines to review: where their games left the course (2+ plies in, so the line says more than the first
-    // move), one button per line with the games that ended there
-    const byLine = new Map();
-    for (const r of c.review) if (r.line && r.path.length >= 2) { const e = byLine.get(r.line) || { ...r, n: 0 }; e.n += r.n; byLine.set(r.line, e); }
-    const rev = [...byLine.values()].sort((a, b) => b.n - a.n).slice(0, 4);
-    if (rev.length) h += `<div class="row"><span class="small">Review before the game:</span>${rev.map(r => { const Ln = LEARN.built.get(c.id).byId.get(r.line); return `<button class="btn" data-pline="${esc(r.line)}" data-pcourse="${c.id}" title="Their games reached ${esc(prepMoves(r.path))}">${esc(Ln ? Ln.name : r.line)} (${r.n} game${r.n === 1 ? '' : 's'})</button>`; }).join('')}</div>`;
+    if (bad.length) h += `<p class="small"><b>Their weak spots:</b> ${bad.map(m => esc(prepWeakTxt(m))).join('; ')}.</p>`;
+    const left = prepLeft(c);
+    if (left.length) h += `<p class="small"><b>They leave your course with:</b> ${left.map(x => esc(prepLeftTxt(x))).join(', ')}. Be ready to play on your own there.</p>`;
+    const rev = prepReview(c);
+    if (rev.length) h += `<div class="row"><span class="small">Review before the game:</span>${rev.map(r => `<button class="btn" data-pline="${esc(r.line)}" data-pcourse="${c.id}" title="Their games reached ${esc(prepMoves(r.path))}">${esc(r.name)} (${r.n} game${r.n === 1 ? '' : 's'})</button>`).join('')}</div>`;
     h += `</div>`;
   }
   $('prepout').innerHTML = h;
@@ -4524,15 +4558,140 @@ async function prepTips() {
 }
 $('prepgo').addEventListener('click', scout);
 $('prepuser').addEventListener('keydown', e => { if (e.key === 'Enter') scout(); });
+// a course line from the prep card or sheet: learn it if new, else drill it
+async function prepDrill(cid, line) {
+  await loadCourse(cid); renderLearn();
+  const L = LEARN.C.byId.get(line); if (!L) return;
+  startLearn(lstat(L) === 'new' ? 'learn' : 'drill', line);
+}
 $('prepout').addEventListener('click', async e => {
+  if (e.target.closest('#psopen')) return openPrepSheet();
   const o = e.target.closest('[data-popen]'); if (o) { e.stopPropagation(); await loadCourse(o.dataset.popen); renderLearn(); $('lpick') && $('tab-learn').scrollIntoView({ block: 'start' }); return; }
   const b = e.target.closest('[data-pline]'); if (!b) return;
   e.stopPropagation();
-  await loadCourse(b.dataset.pcourse); renderLearn();
-  const L = LEARN.C.byId.get(b.dataset.pline); if (!L) return;
-  startLearn(lstat(L) === 'new' ? 'learn' : 'drill', b.dataset.pline);
+  prepDrill(b.dataset.pcourse, b.dataset.pline);
 });
 window.ChessCoach.PREP = PREP;
+
+// ---------- opponent prep sheet ----------
+// One page to read right before the game (phone first, printable, copyable as text): who they are, what to
+// play, their weak spots, the lines to review, how to beat them and a warm-up against their practice bot.
+// Built from the scout (PREP.res) with the same helpers as the prep card (prepWeak, prepLeft, prepReview).
+const PS = { gen: 0, D: null };
+// their latest rating, in their usual time control if they have one there
+function prepRating(items, user, tc) {
+  const me = String(user).toLowerCase(), eloOf = it => +(String(it.white).toLowerCase() === me ? it.welo : String(it.black).toLowerCase() === me ? it.belo : 0) || 0;
+  const list = items.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const it = list.find(x => x.tc === tc && eloOf(x)) || list.find(eloOf);
+  return it ? { elo: eloOf(it), tc: it.tc || '' } : null;
+}
+// their usual time control: the category (rapid, blitz...) and its most common clock (10 min, 3 | 2)
+function prepClock(items, tc) {
+  const m = new Map();
+  for (const it of items) if ((it.tc || 'other') === tc) { const t = hdr(it.pgn || '', 'TimeControl'); if (t) m.set(t, (m.get(t) || 0) + 1); }
+  const t = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!t) return '';
+  const k = /^\d+$/.test(t[0]) ? t[0] + '+0' : t[0];
+  return /^\d+\+\d+$/.test(k) ? tcName(k) : '';
+}
+// everything the sheet shows, as data (plain text, escaped only when it goes into HTML)
+function prepSheetData(persona) {
+  const { P, user, site, items } = PREP.res;
+  const tc = P.tcs.length ? P.tcs[0][0] : '', clock = tc ? prepClock(items, tc) : '';
+  const D = { user, site, siteName: site === 'lichess' ? 'lichess' : 'chess.com', n: P.n, rec: `${P.res.win}-${P.res.draw}-${P.res.loss}`,
+    tc: tc && tc !== 'other' ? tc + (clock ? `, usually ${clock}` : '') : '', tcCat: tc && tc !== 'other' ? tc : '', clock, rating: prepRating(items, user, tc),
+    R: Courses.recommend(P), weak: [], left: [], review: [], persona, botId: botId(site, user) };
+  for (const c of P.courses.filter(c => c.games)) {
+    // two courses can share a position (Slav and Beat the London after 1.d4 d5): list it once, with both names
+    const add = (list, txt, o) => { const e = list.find(x => x.txt === txt); if (e) { if (!e.courses.includes(c.name)) e.courses.push(c.name); } else list.push({ courses: [c.name], txt, ...o }); };
+    for (const m of prepWeak(c)) add(D.weak, prepWeakTxt(m), { score: m.score });
+    for (const x of prepLeft(c)) add(D.left, prepLeftTxt(x));
+    for (const r of prepReview(c)) D.review.push({ cid: c.id, course: c.name, line: r.line, name: r.name, n: r.n, at: prepMoves(r.path) });
+  }
+  D.weak.sort((a, b) => a.score - b.score);
+  D.tips = Profile.beatTips(tipsInput(user, persona, P));
+  return D;
+}
+const psGames = n => `${n} game${n === 1 ? '' : 's'}`;
+function prepSheetHtml(D) {
+  const R = D.R, btn = id => id ? `<button class="btn" data-popen="${esc(id)}">Open the ${esc(courseName(id))} course</button>` : '';
+  const meta = [[D.rec, 'won-drawn-lost'], [D.n, 'games'], D.tcCat ? (D.clock ? [D.clock, `usual time control (${D.tcCat})`] : [D.tcCat, 'usual time control']) : null, D.rating ? [D.rating.elo, `rating${D.rating.tc ? ' (' + D.rating.tc + ')' : ''}`] : null].filter(Boolean);
+  let h = `<p class="small psite">${esc(D.siteName)} · from their last ${psGames(D.n)}</p><div class="psmeta">${meta.map(([v, k]) => `<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
+  h += `<section class="pssec"><h3>Play this</h3><div class="psplay">`;
+  if (R) {
+    const w = R.white;
+    h += `<div class="pspick"><span class="small">As White</span><div class="psmv">1.${esc(w.move)}</div>${w.course ? `<div class="pscourse">${esc(courseName(w.course))}</div>` : ''}<p class="small">${esc(w.why)}</p>${btn(w.course)}</div>`;
+    if (R.black.length) h += R.black.map(b => `<div class="pspick"><span class="small">As Black, if they play 1.${esc(b.first)}</span><div class="psmv">${esc(courseName(b.course))}</div><p class="small">${esc(b.why)}</p>${btn(b.course)}</div>`).join('');
+    else h += `<div class="pspick"><span class="small">As Black</span><p class="small">There are too few of their games as White to say what they open with.</p></div>`;
+  }
+  h += `</div></section>`;
+  h += `<section class="pssec"><h3>Their weak spots</h3>`;
+  const tags = x => x.courses.map(n => `<span class="pstag">${esc(n)}</span>`).join('');
+  h += D.weak.length ? `<ul class="pslist">${D.weak.map(x => `<li>${tags(x)} ${esc(x.txt[0].toUpperCase() + x.txt.slice(1))}.</li>`).join('')}</ul>` : `<p class="small">No choice they played 3+ times scores under 40% for them.</p>`;
+  if (D.left.length) h += `<p class="small"><b>They leave your courses with</b> (be ready to play on your own there):</p><ul class="pslist">${D.left.map(x => `<li>${tags(x)} ${esc(x.txt)}</li>`).join('')}</ul>`;
+  h += `</section>`;
+  h += `<section class="pssec"><h3>Review before the game</h3>`;
+  h += D.review.length ? `<div class="psrev">${D.review.map(r => `<div><span><b>${esc(r.name)}</b><span class="small">${esc(r.course)} · ${psGames(r.n)} reached ${esc(r.at)}</span></span><button class="btn" data-pline="${esc(r.line)}" data-pcourse="${esc(r.cid)}">Drill</button></div>`).join('')}</div>` : `<p class="small">None of their games went 2+ moves into your courses.</p>`;
+  h += `</section>`;
+  h += `<section class="pssec"><h3>How to beat ${esc(D.user)}</h3>${D.tips.length ? tipsHtml(D.tips) : '<p class="small">Not enough to go on yet.</p>'}${D.persona ? '' : '<p class="small">Their practice bot adds tips from how they play (weak phase, style, time trouble).</p>'}</section>`;
+  h += `<section class="pssec"><h3>Warm up</h3>`;
+  h += D.persona ? `<p class="small">Play a few minutes against their practice bot: their openings and their kind of mistakes${D.persona.na ? ` (${psGames(D.persona.na)} analyzed)` : ''}.</p><div class="row psbtns"><button class="btn go" data-psbot="w">Play their bot as White</button><button class="btn go" data-psbot="b">Play their bot as Black</button></div>`
+    : `<p class="small">No practice bot of ${esc(D.user)} yet. Building one takes a few minutes.</p><div class="row psbtns"><button class="btn go" data-psbuild>Build their practice bot</button></div>`;
+  h += `</section>`;
+  return h;
+}
+function prepSheetText(D) {
+  const R = D.R, L = [`PREP SHEET: ${D.user} (${D.siteName})`, `Record ${D.rec} (W-D-L) in ${psGames(D.n)}` + (D.tc ? `. ${D.tc[0].toUpperCase() + D.tc.slice(1)}` : '') + (D.rating ? `. Rating ${D.rating.elo}` + (D.rating.tc ? ` (${D.rating.tc})` : '') : '') + '.', '', 'PLAY THIS'];
+  if (R) {
+    L.push(`As White: 1.${R.white.move}` + (R.white.course ? ` (${courseName(R.white.course)})` : '') + `. ${R.white.why}`);
+    for (const b of R.black) L.push(`As Black vs 1.${b.first}: ${courseName(b.course)}. ${b.why}`);
+  }
+  L.push('', 'THEIR WEAK SPOTS'); if (!D.weak.length) L.push('None found.');
+  for (const x of D.weak) L.push(`- ${x.courses.join(', ')}: ${x.txt}`);
+  if (D.left.length) { L.push('They leave your courses with (be ready to play on your own):'); for (const x of D.left) L.push(`- ${x.courses.join(', ')}: ${x.txt}`); }
+  L.push('', 'REVIEW BEFORE THE GAME'); if (!D.review.length) L.push('Nothing to review.');
+  for (const r of D.review) L.push(`- ${r.course}: ${r.name} (${psGames(r.n)} reached ${r.at})`);
+  L.push('', `HOW TO BEAT ${D.user.toUpperCase()}`); if (!D.tips.length) L.push('Not enough to go on yet.');
+  for (const t of D.tips) L.push(`- ${t.t} ${t.d}`);
+  return L.join('\n');
+}
+async function openPrepSheet() {
+  if (!PREP.res || !PREP.res.P.n) return;
+  const g = ++PS.gen, { site, user } = PREP.res;
+  const persona = await Store.get('meta', 'bot:' + botId(site, user)).catch(() => null);
+  if (PS.gen !== g || !PREP.res) return;
+  PS.D = prepSheetData(persona);
+  $('psh').textContent = 'Prep sheet: ' + user;
+  $('psout').innerHTML = prepSheetHtml(PS.D);
+  $('psmsg').textContent = ''; $('pstext').hidden = true;
+  $('psov').hidden = false; document.documentElement.classList.add('psopen'); document.body.style.overflow = 'hidden'; $('psov').scrollTop = 0;
+}
+function closePrepSheet() {
+  PS.gen++; $('psov').hidden = true; document.documentElement.classList.remove('psopen');
+  document.body.style.overflow = PL.on ? 'hidden' : '';
+}
+async function copyPrepSheet() {
+  const t = prepSheetText(PS.D), say = m => { $('psmsg').textContent = m; };
+  try { await navigator.clipboard.writeText(t); return say('Copied. Paste it into a note or a message.'); } catch {}
+  // no clipboard access (insecure page, sandbox): select the text in a box so it can be copied by hand
+  const ta = $('pstext'); ta.value = t; ta.hidden = false; ta.focus(); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  say(ok ? 'Copied. Paste it into a note or a message.' : 'Select the text below and copy it.');
+}
+$('psclose').addEventListener('click', closePrepSheet);
+$('pscopy').addEventListener('click', copyPrepSheet);
+$('psprint').addEventListener('click', () => window.print());
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('psov').hidden) closePrepSheet(); });
+$('psout').addEventListener('click', e => {
+  const o = e.target.closest('[data-popen]'); if (o) { closePrepSheet(); return openCourseFrom(o.dataset.popen); }
+  const b = e.target.closest('[data-pline]'); if (b) { closePrepSheet(); $('t-learn').click(); return prepDrill(b.dataset.pcourse, b.dataset.pline); }
+  const p = e.target.closest('[data-psbot]'); if (p && PS.D) { const id = PS.D.botId; closePrepSheet(); return playBot(id, p.dataset.psbot); }
+  if (e.target.closest('[data-psbuild]')) {
+    closePrepSheet(); $('t-learn').click();
+    const go = $('botgo'); if (go) { go.scrollIntoView({ block: 'center' }); go.focus(); }
+  }
+});
+Object.assign(window.ChessCoach, { PS, openPrepSheet, prepSheetText: () => PS.D && prepSheetText(PS.D) });
 
 
 // ---------- explain this game ----------
