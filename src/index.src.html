@@ -158,6 +158,8 @@ select{min-height:44px;border-radius:8px;border:1px solid var(--line);background
 .glist button>.small:first-child{white-space:nowrap}
 .glist .a{font-size:12px;color:var(--mute);text-align:right;white-space:nowrap}
 .autorow{margin-top:6px;gap:10px}#autost{color:var(--mute)}
+.botlist{display:grid;gap:10px}.botrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}
+.botbtns{display:flex;gap:8px;flex-wrap:wrap}.prepbot{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
 #prepout .prepgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:12px}
 #prepout h3{margin:14px 0 6px;font-size:15px}#prepout .pk{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}
 .prepc{border-top:1px solid var(--line);margin-top:14px;padding-top:6px}.prepc .pnode{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:start;margin:10px 0}
@@ -855,6 +857,13 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
       </div>
       <div class="status" id="prepst" aria-live="polite"></div>
       <div id="prepout"></div>
+      <div id="prepbot"></div>
+    </div>
+    <div class="card" style="margin-top:16px" id="botcard">
+      <div class="phead"><h2>Practice bots</h2><span class="small">bots that play like a real player</span></div>
+      <p class="small" style="margin:0 0 10px">A bot plays the player's own opening moves, as often as they played them, then makes mistakes about as often and as big as they do, in their style. Scout a player above to build one.</p>
+      <div id="botlist"></div>
+      <div class="row" id="botmerow" hidden><button class="btn" id="botme"></button><span class="small" id="botmest"></span></div>
     </div>
     <div class="card" style="margin-top:16px" id="egcard">
       <div class="phead"><h2>Endgame drills</h2><span class="small" id="egsum"></span></div>
@@ -4235,7 +4244,7 @@ function openInReview(id, ply, better) {
 // report when one is open for this account, and announced in a notice with "Open review".
 const AUTO = { on: true, gen: 0, running: false, done: new Map(), last: 0, timer: 0 };
 const AUTO_EVERY = 5 * 60e3;
-function autoIdle() { return !S.busy && !PL.on && !GS.on && !TRAIN.active && !RUSH.on && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
+function autoIdle() { return !S.busy && !BOT.busy && !PL.on && !GS.on && !TRAIN.active && !RUSH.on && !LEARN.S && !document.querySelector('#tab-analysis:not([hidden])') && !['user', 'user2'].includes(document.activeElement && document.activeElement.id); }
 function autoStatus(t) { $('autost').textContent = t; }
 async function autoTick() {
   clearTimeout(AUTO.timer); AUTO.timer = setTimeout(autoTick, AUTO_EVERY);
@@ -4323,9 +4332,9 @@ async function scout() {
     items = items.filter(it => !isBot(it)).slice(0, 200);
     for (const c of Courses.LIST) if (!LEARN.built.has(c.id)) LEARN.built.set(c.id, Courses.build(c, Chess));
     const P = Courses.prep(user, items, Courses.LIST.map(c => LEARN.built.get(c.id)), Chess);
-    PREP.res = { P, user, site };
+    PREP.res = { P, user, site, items };
     say(P.n ? `${P.n} recent games of ${user} (bots left out).` : `No games found for ${user}.`);
-    renderPrep();
+    renderPrep(); renderPrepBot();
   } catch (e) {
     say(e.code === 404 ? `No ${site === 'chesscom' ? 'chess.com' : 'lichess'} player called "${user}".` : 'Couldn\'t fetch the games: ' + (e.message || e));
   } finally { if (PREP.gen === g) $('prepgo').disabled = false; }
@@ -4447,6 +4456,177 @@ $('glist').addEventListener('click', e => {
 // ---------- play it out against Stockfish ----------
 // One overlay used by the review ("Play from here"), the trainer, the opening courses and the endgame
 // drills. Weaker levels search less deeply and sometimes play the engine's second choice or a random move.
+// ---------- practice bots ----------
+// A bot that plays like a real player (Profile.persona / botBookMove / botPick). Built from a scouted
+// player's games (opponent prep: every fetched game for the book, the newest 10/20/40 analyzed at depth 10,
+// 8 in the browser, for their mistakes and style) or from the open report's games (already analyzed).
+// Saved: meta/bots = {list: [{id, name, site, built, elo, acc, gr, n, na, bph, aggr, trade}]}, the persona in
+// meta/bot:<id>. In play mode (o.bot) botEngine plays a book move from their games when there is one, else
+// scores every legal move (/api/evalset or Web Workers, depth by their rating) and lets botPick choose.
+const BOT = { gen: 0, busy: false, list: [], loaded: false, msg: '', msgFor: '' };
+window.ChessCoach.BOT = BOT;
+const botId = (site, name) => (site || 'report') + '|' + String(name).toLowerCase();
+async function loadBots() {
+  if (!BOT.loaded) { BOT.loaded = true; const v = await Store.get('meta', 'bots').catch(() => null); BOT.list = (v && v.list) || []; }
+  renderBots();
+}
+// the player's games as book lines
+function botLines(games, names) {
+  const out = [];
+  for (const g of games) {
+    const h = g.headers, c = isMine(h.White, names) ? 'w' : isMine(h.Black, names) ? 'b' : null;
+    if (c && g.startFen === new Chess().fen()) out.push({ color: c, fens: g.fens, uci: g.uci });
+  }
+  return out;
+}
+async function saveBot(P) {
+  const id = botId(P.site, P.name);
+  await Store.put('meta', 'bot:' + id, P);
+  const e = { id, name: P.name, site: P.site, built: P.built, elo: P.elo, acc: P.acc, gr: P.gr, n: P.n, na: P.na, bph: P.perHundred.blunders, aggr: P.aggr, trade: P.trade, styled: P.styled };
+  BOT.list = [e, ...BOT.list.filter(x => x.id !== id)];
+  await Store.put('meta', 'bots', { list: BOT.list });
+  renderBots(); if (PREP.res) renderPrepBot();
+  return id;
+}
+async function buildBotFromPrep() {
+  if (!PREP.res || BOT.busy) return;
+  if (S.busy) return $('botst').textContent = 'Wait for the review or report to finish first.';
+  const { user, site } = PREP.res, names = [user.toLowerCase()], N = +$('botn').value;
+  const all = PREP.res.items.filter(it => it.pgn && !/\[(SetUp|Variant) /.test(it.pgn));
+  const g = ++BOT.gen, cancelled = () => BOT.gen !== g, say = t => { if (BOT.gen === g) { BOT.msg = t; BOT.msgFor = botId(site, user); if ($('botst')) $('botst').textContent = t; } };
+  BOT.busy = true; renderPrepBot();
+  try {
+    await stopPreload(); await bookReady;
+    const games = [];
+    for (const it of all) { try { games.push(prepareGame(it.pgn, Chess)); } catch {} }
+    const engs = await getEngines(say), depth = APP ? 10 : 8, sums = [], todo = all.slice(0, N);
+    for (let k = 0; k < todo.length; k++) {
+      const it = todo[k], job = {};
+      job.tick = () => say(`Analyzing ${user}'s games: ${k + 1} of ${todo.length} (${Math.round((k + (job.n ? job.k / job.n : 0)) / todo.length * 100)}%)…`);
+      job.tick();
+      const out = await analyzeItem(it, engs, depth, cancelled, job);
+      if (cancelled()) return;
+      if (!out) continue;
+      const res = Core.classifyGame(out.game.moves, out.pos);
+      sums.push(Profile.summarize(out.game, out.pos, res, names, { id: it.id, url: it.url, tc: it.tc, pgn: it.pgn, cc: it.cc, bot: false, ts: it.et ? it.ts : 0 }));
+    }
+    if (!sums.filter(Boolean).length) return say('None of those games could be analyzed.');
+    const P = Profile.persona(sums, botLines(games, names), { name: user, site, built: Date.now() });
+    await saveBot(P);
+    say(`The ${user} bot is ready: ${P.n} games for its openings, ${P.na} analyzed for its mistakes.`);
+  } catch (e) { say('Couldn\'t build the bot: ' + (e.message || e)); }
+  finally { if (BOT.gen === g) { BOT.busy = false; renderPrepBot(); } }
+}
+async function buildBotFromReport() {
+  const gs = [...R.games.values()].filter(G => G.sum);
+  if (gs.length < 5 || !R.user) return;
+  const names = R.user.toLowerCase().split(' / ');
+  const P = Profile.persona(gs.map(G => G.sum), botLines(gs.map(G => G.game), names), { name: R.user, site: 'report', built: Date.now() });
+  await saveBot(P);
+  $('botmest').textContent = `Saved: the ${R.user} bot, from ${gs.length} report games.`;
+}
+const botStyle = e => [e.styled && e.aggr >= 62 ? 'aggressive' : e.styled && e.aggr <= 38 ? 'solid' : '', e.styled && e.trade >= 62 ? 'likes to trade' : e.styled && e.trade <= 38 ? 'keeps pieces on' : ''].filter(Boolean).join(', ');
+const botSite = s => s === 'chesscom' ? 'chess.com' : s === 'lichess' ? 'lichess' : 'report';
+function botFacts(e) {
+  return [e.elo ? `rated about ${e.elo}` : '', e.acc != null ? `${e.acc.toFixed(0)}% accuracy` : '', e.bph != null ? `${e.bph.toFixed(1)} blunders per 100 moves` : '', botStyle(e)].filter(Boolean).join(' · ');
+}
+function renderBots() {
+  if (!$('botlist')) return;
+  $('botlist').innerHTML = BOT.list.length ? `<div class="botlist">${BOT.list.map(e => `<div class="botrow">
+      <div><b>${esc(e.name)}</b> <span class="small">${esc(botSite(e.site))}</span><div class="small">${esc(botFacts(e))}</div>
+      <div class="small">Openings from ${e.n} games, mistakes from ${e.na} analyzed · built ${esc(Core.etDate(e.built))}</div></div>
+      <div class="botbtns"><button class="btn go" data-botplay="${esc(e.id)}" data-c="w">Play as White</button><button class="btn go" data-botplay="${esc(e.id)}" data-c="b">Play as Black</button><button class="btn" data-botdel="${esc(e.id)}" aria-label="Delete the ${esc(e.name)} bot">Delete</button></div>
+    </div>`).join('')}</div>` : '<p class="small">No bots yet.</p>';
+  const n = [...R.games.values()].filter(G => G.sum).length;
+  $('botmerow').hidden = n < 5 || !R.user;
+  if (n >= 5 && R.user) $('botme').textContent = `Make a bot of ${R.user} from the report (${n} games)`;
+}
+function renderPrepBot() {
+  const el = $('prepbot'); if (!el) return;
+  if (!PREP.res || !PREP.res.P.n) return el.innerHTML = '';
+  const { user, site } = PREP.res, have = BOT.list.find(x => x.id === botId(site, user));
+  el.innerHTML = `<div class="prepbot"><h3>Practice against ${esc(user)}</h3>
+    <p class="small">Build a bot from these games: it plays ${esc(user)}'s openings and makes mistakes like they do.${have ? ' Already built ' + esc(Core.etDate(have.built)) + '.' : ''}</p>
+    <div class="row" style="margin-top:0"><label class="small">Analyze <select id="botn" aria-label="Games to analyze"><option value="10">10</option><option value="20" selected>20</option><option value="40">40</option></select> games</label>
+    <button class="btn go" id="botgo" ${BOT.busy ? 'disabled' : ''}>${have ? 'Rebuild the bot' : 'Build the bot'}</button>
+    ${BOT.busy ? '<button class="btn" id="botstop">Stop</button>' : ''}
+    ${have && !BOT.busy ? `<button class="btn" data-botplay="${esc(have.id)}" data-c="w">Play as White</button><button class="btn" data-botplay="${esc(have.id)}" data-c="b">Play as Black</button>` : ''}</div>
+    <div class="status" id="botst" aria-live="polite">${BOT.msgFor === botId(site, user) ? esc(BOT.msg) : ''}</div></div>`;
+}
+async function playBot(id, c) {
+  const P = await Store.get('meta', 'bot:' + id).catch(() => null);
+  if (!P) return;
+  openPlay({ fen: new Chess().fen(), me: c, bot: P, mode: 'Practice bot', title: `You vs the ${P.name} bot`,
+    ctx: `It plays ${P.name}'s opening moves from ${P.n} games, then makes mistakes about as often as they do` + (P.acc != null ? ` (${P.acc.toFixed(0)}% accuracy in ${P.na} analyzed games)` : '') + `. You play ${c === 'w' ? 'White' : 'Black'}.` });
+}
+async function deleteBot(id) {
+  BOT.list = BOT.list.filter(x => x.id !== id);
+  await Store.put('meta', 'bots', { list: BOT.list }); await Store.put('meta', 'bot:' + id, null).catch(() => {});
+  renderBots(); renderPrepBot();
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-botplay],[data-botdel],#botgo,#botstop,#botme'); if (!t) return;
+  if (t.dataset.botplay) playBot(t.dataset.botplay, t.dataset.c);
+  else if (t.dataset.botdel) deleteBot(t.dataset.botdel);
+  else if (t.id === 'botgo') buildBotFromPrep();
+  else if (t.id === 'botstop') { BOT.gen++; BOT.busy = false; BOT.msg = 'Stopped.'; renderPrepBot(); }
+  else if (t.id === 'botme') buildBotFromReport();
+});
+const BOT_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+// Score every legal move (from the mover's side) and let the persona choose.
+async function botChoose(fen, legal) {
+  const gen = PL.gen, P = PL.bot, b = new Chess(fen), color = b.turn(), stm = color === 'w' ? 'b' : 'w';
+  const elo = P.elo || 1200, d = APP ? (elo < 1000 ? 8 : elo < 1600 ? 10 : 12) : (elo < 1000 ? 6 : elo < 1600 ? 7 : 8);
+  const evs = new Map(), todo = [];
+  for (const m of legal) {
+    if (m.promotion && m.promotion !== 'q') continue;
+    const u = m.from + m.to + (m.promotion || ''), c = new Chess(fen); c.move(m);
+    if (c.isCheckmate()) evs.set(u, { mate: 0, winner: color, cpx: 4000 });
+    else if (c.isDraw()) evs.set(u, { draw: true, cp: 0 });
+    else todo.push(u);
+  }
+  const off = () => !PL.on || PL.gen !== gen;
+  if (todo.length) {
+    if (APP) await httpStream('/api/evalset', { fen, lines: todo.map(u => [u]), depth: d }, todo.length, m => { const r = fromApi(m.r, stm); if (r && r.ev) evs.set(todo[m.i], r.ev); }, off);
+    else {
+      const engs = await getEngines(() => {}), use = engs.slice(0, Math.max(1, engs.length - 1));
+      let next = 0;
+      await Promise.all(use.map(async eng => { while (!off() && next < todo.length) { const u = todo[next++]; const r = await eng.evalPos(fen, [u], stm, d).catch(() => null); if (r && r.ev) evs.set(u, r.ev); } }));
+    }
+  }
+  if (off() || !evs.size) return null;
+  const cands = [];
+  for (const m of legal) {
+    const u = m.from + m.to + (m.promotion || ''), ev = evs.get(u); if (!ev) continue;
+    const sv = Core.subj(ev, color);
+    const cp = ev.cpx || (sv.mate ? (sv.v > 0 ? 3000 - sv.v : -3000 - sv.v) : sv.v);
+    cands.push({ uci: u, e: Core.epFor(ev, color) * 100, cp, chk: m.san.includes('+') || m.san.includes('#'), cap: !!m.captured, trade: !!m.captured && Math.abs(BOT_VAL[m.captured] - BOT_VAL[m.piece]) <= 1 });
+  }
+  const be = Math.max(...cands.map(c => c.e)), bc = Math.max(...cands.map(c => c.cp));
+  cands.forEach(c => { c.loss = be - c.e; c.cpl = Math.min(1000, bc - c.cp); });
+  return Profile.botPick(P, cands, Profile.phaseOf(fen));
+}
+async function botEngine() {
+  const gen = PL.gen, b = PL.b, fen = b.fen(), P = PL.bot, t0 = performance.now();
+  PL.thinking = true; renderPlay();
+  const legal = b.moves({ verbose: true }), lu = legal.map(m => m.from + m.to + (m.promotion || ''));
+  let u = Profile.botBookMove(P, fen, lu), book = !!u, note = '';
+  if (book) {
+    const e = P.book[fen.split(' ').slice(0, 4).join(' ')] || [], tot = e.reduce((t, x) => t + x[1], 0), hit = e.find(x => x[0] === u);
+    note = `From ${P.name}'s games: played here ${hit ? hit[1] : 1} of ${tot} time${tot === 1 ? '' : 's'}`;
+  } else u = await botChoose(fen, legal).catch(() => null);
+  if (gen !== PL.gen || PL.over) return;
+  if (!u) u = lu[Math.floor(Math.random() * lu.length)];
+  const wait = (book ? 300 + Math.random() * 400 : 450 + Math.random() * 900) - (performance.now() - t0);
+  if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
+  if (gen !== PL.gen || PL.over) return;
+  const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
+  PL.thinking = false; PL.botNote = note || 'Out of their book: playing like them'; sfxSan(m.san, true);
+  if (plCheck(m)) return;
+  renderPlay();
+}
+Object.assign(window.ChessCoach, { playBot, buildBotFromReport, botChoose });
+
 const LEVELS = [
   { n: 'Beginner', d: 1, rnd: .3, p2: .35 },
   { n: 'Casual', d: 2, rnd: .15, p2: .35 },
@@ -4460,17 +4640,18 @@ const PL = { on: false, gen: 0, lvl: 4, holdLvl: 1, b: null, saved: false, evOn:
 window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o); window.ChessCoach.SOUNDSETS = SOUNDSETS;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
+const plOpp = () => PL.bot ? `${PL.bot.name} bot` : 'Stockfish';
 // o: {fen, me, title, ctx, mode (label), level, goal: {type: 'mate'|'promote'|'draw'|'win', moves, judge, onDone(ok, clean), onLevel(k)}}
 async function openPlay(o) {
   if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && LEVELS[sv.hold]) PL.holdLvl = sv.hold; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
-    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
+    over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', bot: o.bot || null, botNote: '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
   $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
   // a 'hold' goal (saving a lost position) plays a weaker Stockfish you can change; goals judged by their own
   // search (judge) let you pick the strength (o.level); drills play full strength
   const hold = !!(o.goal && o.goal.type === 'hold');
   PL.level = hold ? PL.holdLvl : o.goal && !o.goal.judge ? LEVELS.length - 1 : LEVELS[o.level] ? o.level : PL.lvl;
-  $('pllevel').value = PL.level; $('pllevel').disabled = !!o.goal && !hold && !o.goal.judge;
+  $('pllevel').value = PL.level; $('pllevel').disabled = (!!o.goal && !hold && !o.goal.judge) || !!o.bot;
   $('plmode').textContent = o.mode || (o.goal ? 'Endgame drill' : 'Play vs Stockfish');
   $('pltitle').textContent = o.title || 'Play it out';
   $('plctx').textContent = o.ctx || `You play ${PL.me === 'w' ? 'White' : 'Black'}. Pick a strength, then make your move.`;
@@ -4503,7 +4684,7 @@ function renderPlay() {
   $('plwrap').classList.toggle('noev', !PL.evOn);
   if (PL.evOn) { paintEval(['plev', 'plevw', 'plevt', 'plevb'], PL.barEv, PL.me === 'b'); plEval(); }
   const g = PL.goal;
-  $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? 'Stockfish is thinking…' : turn === PL.me ? 'Your move' : 'Stockfish to move'}</span><span class="small">${g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` + (g.judge ? ' · ' + LEVELS[PL.level].n : '') : LEVELS[PL.level].n}</span>`;
+  $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? `${esc(plOpp())} is thinking…` : turn === PL.me ? 'Your move' : `${esc(plOpp())} to move`}</span><span class="small">${PL.bot ? esc(PL.botNote || 'Practice bot') : g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` + (g.judge ? ' · ' + LEVELS[PL.level].n : '') : LEVELS[PL.level].n}</span>`;
   $('plmoves').innerHTML = plMovesHtml();
   $('plfb').innerHTML = PL.msg;
   const bt = (v, t, go, dis) => `<button class="btn${go ? ' go' : ''}" data-pl="${v}" ${dis ? 'disabled' : ''}>${t}</button>`;
@@ -4639,7 +4820,7 @@ function plEnd(text, ok) {
 // Game over by the rules, judged after each move. Returns true when the game ended.
 function plCheck(m) {
   const b = PL.b, g = PL.goal, mine = m.color === PL.me;
-  if (b.isCheckmate()) { plEnd(mine ? 'Checkmate. You win!' : 'Checkmate. Stockfish wins.', mine); return true; }
+  if (b.isCheckmate()) { plEnd(mine ? 'Checkmate. You win!' : `Checkmate. ${plOpp()} wins.`, mine); return true; }
   if (b.isDraw()) {
     const why = b.isStalemate() ? 'Stalemate' : b.isInsufficientMaterial() ? 'Draw: not enough material to mate' : b.isThreefoldRepetition() ? 'Draw by repetition' : 'Draw by the 50-move rule';
     const held = !!g && (g.type === 'draw' || g.type === 'hold');
@@ -4664,6 +4845,7 @@ function plMove(from, to) {
   plEngine(m);
 }
 async function plEngine(myMove) {
+  if (PL.bot) return botEngine(); // a practice bot picks its own moves ("practice bots" section)
   const gen = PL.gen, b = PL.b, fen = b.fen(), L = LEVELS[PL.level];
   PL.thinking = true; renderPlay();
   const t0 = performance.now();
@@ -4701,7 +4883,7 @@ async function plEngine(myMove) {
 function plPgn() {
   const b = new Chess(PL.start);
   for (const san of PL.b.history()) b.move(san);
-  const me = 'You', sf = 'Stockfish (' + LEVELS[PL.level].n + ')';
+  const me = 'You', sf = PL.bot ? plOpp() : 'Stockfish (' + LEVELS[PL.level].n + ')';
   b.setHeader('Event', PL.goal && PL.goal.type === 'hold' ? 'Saving a lost position' : PL.o.mode || (PL.goal ? 'Endgame drill' : 'Practice game'));
   b.setHeader('White', PL.me === 'w' ? me : sf); b.setHeader('Black', PL.me === 'b' ? me : sf);
   b.setHeader('Date', Core.etDate(Date.now()).replace(/-/g, '.'));
@@ -4958,6 +5140,7 @@ function movesText(plies, from = 0) {
   return plies.slice(from).map((p, k) => { const i = from + k, n = Math.floor(i / 2) + 1; return (i % 2 === 0 ? n + '.' : k === 0 ? n + '...' : '') + p.san; }).join(' ');
 }
 function renderLearn() {
+  loadBots();
   const C = LEARN.C; if (!C) return;
   const cnt = courseCounts(), N = C.lines.length;
   $('lpick').innerHTML = Courses.LIST.length > 1 ? Courses.LIST.map(c => { const d = dueIn(c.id); return `<button class="chip" data-course="${c.id}" aria-pressed="${c.id === C.id}">${c.color === 'w' ? '○' : '●'} ${esc(c.name)}${d ? ` · ${d} due` : ''}</button>`; }).join('') : `<span class="chip">Opening course · ${C.color === 'w' ? 'White' : 'Black'}</span>`;

@@ -719,6 +719,83 @@ const Profile = (() => {
     return out;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL };
+
+  // ---------- practice bots: a player's persona ----------
+  // A bot that plays like someone: their own opening moves (as often as they played them), then, out of
+  // their book, mistakes of the sizes they make. Pure: the page supplies the games and the engine scores.
+  const BOT_BOOK_PLY = 30; // their moves in the first 15 moves form the book
+  const fenKey = fen => fen.split(' ').slice(0, 4).join(' ');
+  // lines: [{color (the player's), fens, uci}] -> {fenKey: [[uci, n], ...]} (most played first)
+  function botBook(lines) {
+    const B = {};
+    for (const L of lines) {
+      if (!L || !L.color || !L.fens || !L.uci) continue;
+      for (let i = 0; i < Math.min(BOT_BOOK_PLY, L.uci.length); i++) {
+        if (L.fens[i].split(' ')[1] !== L.color) continue;
+        const k = fenKey(L.fens[i]), m = (B[k] = B[k] || {});
+        m[L.uci[i]] = (m[L.uci[i]] || 0) + 1;
+      }
+    }
+    const out = {};
+    for (const k in B) out[k] = Object.entries(B[k]).sort((a, b) => b[1] - a[1]);
+    return out;
+  }
+  const BIN = [['best', 1], ['excellent', 3], ['good', 6], ['inaccuracy', 9], ['mistake', 20], ['blunder', 101]];
+  // sums: Profile.summarize() outputs of analyzed games (the player's side); lines: as botBook (all games)
+  function persona(sums, lines, meta = {}) {
+    const g = sums.filter(Boolean), PH = ['opening', 'middlegame', 'endgame'];
+    const loss = { opening: [], middlegame: [], endgame: [] };
+    for (const x of g) for (const m of x.moves) {
+      if (m.cls === 'book' || m.forced || m.loss == null || !loss[m.phase]) continue;
+      loss[m.phase].push(Math.round(Math.max(0, m.loss) * 10) / 10);
+    }
+    const rates = {};
+    for (const ph of PH) {
+      const a = loss[ph], r = { moves: a.length };
+      BIN.forEach(([k, hi], j) => { const lo = j ? BIN[j - 1][1] : -1; r[k] = a.length ? a.filter(v => v >= lo && v < hi).length / a.length : 0; });
+      rates[ph] = r;
+    }
+    const med = a => { const v = a.filter(x => x != null && isFinite(x)).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+    const st = style(g), sp = k => { const s = st.spectra && st.spectra.find(x => x.k === k); return s ? s.v : 50; };
+    const all = [].concat(loss.opening, loss.middlegame, loss.endgame);
+    return {
+      v: 1, name: meta.name || '', site: meta.site || '', built: meta.built || 0,
+      n: lines.length, na: g.length, moves: all.length,
+      elo: med(g.map(x => +x.elo || null)), acc: med(g.map(x => x.acc)), gr: med(g.map(x => x.gr)),
+      perHundred: { blunders: all.length ? all.filter(v => v >= 20).length / all.length * 100 : 0, mistakes: all.length ? all.filter(v => v >= 9 && v < 20).length / all.length * 100 : 0 },
+      aggr: sp('aggr'), trade: sp('trade'), styled: !!st.spectra,
+      loss, rates, book: botBook(lines),
+    };
+  }
+  // The persona's book move here, or null. rnd() in [0, 1).
+  function botBookMove(P, fen, legal, rnd = Math.random) {
+    const e = P.book && P.book[fenKey(fen)];
+    if (!e) return null;
+    const ok = e.filter(([u]) => legal.includes(u)), tot = ok.reduce((t, [, n]) => t + n, 0);
+    let r = rnd() * tot;
+    for (const [u, n] of ok) { if ((r -= n) < 0) return u; }
+    return null;
+  }
+  // Pick a move like the persona: draw a loss (in win-chance points) from the losses they made in this
+  // phase, take the moves whose loss is closest to it, and choose among those by their style (checks and
+  // captures for an aggressive player, even trades for one who trades) and by eval.
+  // cands: [{uci, loss (points behind the best move), cpl (centipawns behind, capped), chk, cap, trade}]
+  function botPick(P, cands, phase, rnd = Math.random) {
+    if (!cands.length) return null;
+    let pool = (P.loss && P.loss[phase]) || [];
+    if (pool.length < 30) pool = [].concat(P.loss.opening, P.loss.middlegame, P.loss.endgame);
+    const target = pool.length ? pool[Math.floor(rnd() * pool.length)] : 0;
+    const dist = c => Math.abs(c.loss - target), dmin = Math.min(...cands.map(dist));
+    const tol = Math.max(dmin, 1.5, target * 0.35) + 1e-9;
+    const near = cands.filter(c => dist(c) <= tol);
+    const a = ((P.aggr == null ? 50 : P.aggr) - 50) / 50, t = ((P.trade == null ? 50 : P.trade) - 50) / 50;
+    const lmin = Math.min(...near.map(c => c.cpl || 0));
+    const w = near.map(c => Math.max(0.05, 1 + 0.8 * a * ((c.chk || c.cap) ? 1 : 0) + 0.8 * t * (c.trade ? 1 : 0)) * Math.exp(-((c.cpl || 0) - lmin) / 120));
+    let r = rnd() * w.reduce((x, y) => x + y, 0);
+    for (let i = 0; i < near.length; i++) { if ((r -= w[i]) < 0) return near[i].uci; }
+    return near[near.length - 1].uci;
+  }
+
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL, botBook, persona, botBookMove, botPick, BIN };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;

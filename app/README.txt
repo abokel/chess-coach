@@ -72,6 +72,10 @@ USE IT
      full-strength Stockfish, and you can play a full game at 7 strength levels.
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
+     "Practice bots": after scouting a player, "Build the bot" analyzes some of their
+     games and makes a bot that plays their openings (as often as they played them),
+     makes mistakes about as often as they do, and leans to their style. Play it as
+     White or Black. You can also make a bot of the player in your open report.
 
   6. Analysis: set up any position (play moves, paste a FEN or moves, or place pieces)
      and see Stockfish's best lines. The tree grows as you explore: "+" on a move asks

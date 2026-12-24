@@ -181,5 +181,40 @@ const A2 = Profile.areas(ga.map(x => ({ ...x, ar: { opening: 1420, tactics: 1380
 check(!A2.weak && !A2.strong, 'areas: no focus area when all are within 50 of your level');
 check(Profile.aggregate([black, white]).areas.list.length === 4, 'aggregate includes ratings by area');
 
+// 9. Practice bots: book, persona, move picking
+{
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const line = (pgnMoves, color) => { const c = new Chess(); const fens = [c.fen()], uci = []; for (const san of pgnMoves) { const m = c.move(san); uci.push(m.from + m.to + (m.promotion || '')); fens.push(c.fen()); } return { color, fens, uci }; };
+  const lines = [line(['e4', 'e5', 'Nf3', 'Nc6'], 'w'), line(['e4', 'c5', 'Nf3'], 'w'), line(['d4', 'd5'], 'w'), line(['e4', 'e6'], 'b')];
+  const B = Profile.botBook(lines);
+  const k0 = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
+  check(JSON.stringify(B[k0]) === JSON.stringify([['e2e4', 2], ['d2d4', 1]]), 'bot book: their first moves as White, most played first');
+  check(Object.values(B).every(e => e.length) && !Object.keys(B).some(k => k.split(' ')[1] === 'b' && k.startsWith('rnbqkbnr/pppp1ppp')), 'bot book: only the player\'s own moves');
+  const kb = Object.keys(B).find(k => k.split(' ')[1] === 'b');
+  check(kb && B[kb][0][0] === 'e7e6', 'bot book: their reply as Black');
+  const legal0 = new Chess().moves({ verbose: true }).map(m => m.from + m.to);
+  const picks = {}; for (let i = 0; i < 3000; i++) { const u = Profile.botBookMove({ book: B }, new Chess().fen(), legal0, rnd); picks[u] = (picks[u] || 0) + 1; }
+  check(Math.abs(picks.e2e4 / 3000 - 2 / 3) < 0.04 && Math.abs(picks.d2d4 / 3000 - 1 / 3) < 0.04, 'bot book: moves chosen as often as they were played (' + JSON.stringify(picks) + ')');
+  check(Profile.botBookMove({ book: B }, '4k3/8/8/8/8/8/8/4K3 w - - 0 1', [], rnd) === null, 'bot book: no entry out of book');
+  // a persona from real summaries
+  const P = Profile.persona([black, white, opera], [lines[0]], { name: 'Someone', site: 'chesscom', built: 1 });
+  check(P.na === 3 && P.n === 1 && P.moves === P.loss.opening.length + P.loss.middlegame.length + P.loss.endgame.length && P.moves > 20, 'persona: losses collected from analyzed moves (' + P.moves + ')');
+  check(['opening', 'middlegame', 'endgame'].every(ph => P.rates[ph].moves === 0 || Math.abs(Profile.BIN.reduce((t, [k]) => t + P.rates[ph][k], 0) - 1) < 1e-9), 'persona: class rates per phase add up to 1');
+  check(P.book[k0] && P.aggr >= 0 && P.aggr <= 100, 'persona: book and style included');
+  // picking: a careful player picks the best moves, a blunderer often picks a blunder
+  const cands = [{ uci: 'a', loss: 0, cpl: 0 }, { uci: 'b', loss: 0.5, cpl: 10 }, { uci: 'c', loss: 7, cpl: 80 }, { uci: 'd', loss: 35, cpl: 400 }];
+  const mk = arr => ({ loss: { opening: [], middlegame: arr, endgame: [] }, aggr: 50, trade: 50 });
+  const careful = mk(Array(40).fill(0)), wild = mk([...Array(20).fill(0), ...Array(20).fill(35)]);
+  const freq = (P0, n = 4000) => { const f = {}; for (let i = 0; i < n; i++) { const u = Profile.botPick(P0, cands, 'middlegame', rnd); f[u] = (f[u] || 0) + 1 / n; } return f; };
+  const fc = freq(careful), fw = freq(wild);
+  check((fc.a || 0) + (fc.b || 0) > 0.99 && !fc.d, 'botPick: a player who makes no errors picks among the best moves');
+  check(Math.abs((fw.d || 0) - 0.5) < 0.04, 'botPick: a player who blunders half the time picks the blunder about half the time (' + (fw.d || 0).toFixed(2) + ')');
+  check((fc.a || 0) > (fc.b || 0), 'botPick: among equal-loss moves the better eval is preferred');
+  const aggr = { ...careful, aggr: 100 }, quiet = { ...careful, aggr: 0 };
+  const cc2 = [{ uci: 'q', loss: 0, cpl: 0 }, { uci: 'x', loss: 0.3, cpl: 0, cap: true }];
+  const share = P0 => { let n = 0; for (let i = 0; i < 3000; i++) if (Profile.botPick(P0, cc2, 'middlegame', rnd) === 'x') n++; return n / 3000; };
+  check(share(aggr) > share(quiet) + 0.3, 'botPick: an aggressive player prefers the capture, a quiet one the quiet move');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
