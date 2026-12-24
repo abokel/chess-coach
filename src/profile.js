@@ -804,6 +804,143 @@ const Profile = (() => {
     return near[near.length - 1].uci;
   }
 
-  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL, botBook, persona, botBookMove, botPick, BIN };
+
+  // ---------- explaining one game ----------
+  // explainGame(game, positions, res, color, Chess) -> {story, phases, turn, moments, habits, opp} for the review's
+  // "Explain this game" card: plain sentences built from the engine's numbers (no guessing): where it turned,
+  // why each big error lost (what it allowed: the opponent's best reply, its theme and the material it wins) or
+  // what a miss passed up, the better move with its line, and how the opponent played this game.
+  const MAT = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  function matOf(fen, c) { let t = 0; for (const ch of fen.split(' ')[0]) { const v = MAT[ch.toLowerCase()]; if (v) t += (ch === ch.toUpperCase()) === (c === 'w') ? v : -v; } return t; }
+  const moveNum = fen => { const f = fen.split(' '); return f[5] + (f[1] === 'w' ? '.' : '...'); };
+  function sanLine(Chess, fen, ucis, n) {
+    const b = new Chess(fen), out = [];
+    for (const u of (ucis || []).slice(0, n)) { let m; try { m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; } if (!m) break; out.push({ san: m.san, fen: b.fen() }); }
+    // numbered text: "15.Nxf7+ Kxf7 16.Qh5+"
+    const c0 = new Chess(fen); let txt = '';
+    out.forEach((m, k) => { const f = c0.fen().split(' '); txt += (f[1] === 'w' ? f[5] + '.' : k === 0 ? f[5] + '...' : '') + m.san + ' '; c0.move(m.san); });
+    return { sans: out.map(m => m.san), text: txt.trim(), end: out.length ? out[out.length - 1].fen : fen };
+  }
+  const pts = n => n >= 9 ? 'about a queen' : n >= 5 ? 'about a rook' : n >= 3 ? 'about a piece' : n >= 2 ? 'two pawns' : 'a pawn';
+  const MOTIF_TXT = { fork: 'a fork', pin: 'a pin', free: 'which wins material for free', mate: 'checkmate' };
+  const PNAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const evTxt = (ev, c) => { const s = Core.subj(ev, c); if (s.mate) return s.v > 0 ? `you mate in ${s.v}` : `you get mated in ${-s.v}`; const v = s.v / 100; return Math.abs(v) < 0.4 ? 'about equal' : `${v > 0 ? '+' : ''}${v.toFixed(1)} for you`; };
+  function explainGame(game, positions, res, color, Chess) {
+    const opp = color === 'w' ? 'b' : 'w', h = game.headers || {}, n = game.moves.length;
+    const wp = i => Core.epFor(positions[i] && positions[i].ev, color) * 100;
+    const R = h.Result || '*', result = R === '1/2-1/2' ? 'draw' : R === '1-0' ? (color === 'w' ? 'win' : 'loss') : R === '0-1' ? (color === 'b' ? 'win' : 'loss') : null;
+    const term = h.Termination || '', last = game.moves[n - 1];
+    const end = last && last.san.endsWith('#') ? 'checkmate' : /time/i.test(term) ? 'time' : /resign/i.test(term) ? 'resignation' : /agree|repetition|stalemate|insufficient|50/i.test(term) ? 'draw' : '';
+    // per phase: accuracy and errors for both sides
+    const ph = {};
+    for (const side of [color, opp]) for (const k of ['opening', 'middlegame', 'endgame']) ph[side + k] = { n: 0, acc: 0, err: 0, bl: 0 };
+    res.forEach((r, i) => {
+      if (r.cls === 'book' || r.forced) return;
+      const e = ph[r.color + phaseOf(game.fens[i])]; e.n++; e.acc += r.acc;
+      if (['mistake', 'blunder', 'miss'].includes(r.cls)) e.err++;
+      if (r.cls === 'blunder') e.bl++;
+    });
+    const phases = ['opening', 'middlegame', 'endgame'].map(k => { const f = e => ({ n: e.n, acc: e.n ? e.acc / e.n : null, err: e.err, bl: e.bl }); return { ph: k, me: f(ph[color + k]), opp: f(ph[opp + k]) }; }).filter(x => x.me.n || x.opp.n);
+    // the turning point: your costliest move after which you never got back to 50%
+    let turn = null;
+    res.forEach((r, i) => {
+      if (r.color !== color || r.loss < 10) return;
+      const after = wp(i + 1), back = positions.slice(i + 1).some((p, k) => p && Core.epFor(p.ev, color) * 100 >= 50 && k > 0);
+      if (!back && (!turn || r.loss > turn.loss)) turn = { i, san: game.moves[i].san, num: moveNum(game.fens[i]), loss: r.loss, before: wp(i), after };
+    });
+    // key moments: your mistakes, blunders and misses, the five costliest, in game order
+    const pick = res.map((r, i) => ({ r, i })).filter(x => x.r.color === color && ['mistake', 'blunder', 'miss'].includes(x.r.cls) && positions[x.i] && positions[x.i].best)
+      .sort((a, b) => b.r.loss - a.r.loss).slice(0, 5).sort((a, b) => a.i - b.i);
+    const kinds = { hang: 0, tactic: 0, mate: 0, miss: 0, quiet: 0 };
+    const moments = pick.map(({ r, i }) => {
+      const fen = game.fens[i], P = positions[i], Q = positions[i + 1], mv = game.moves[i];
+      const best = sanLine(Chess, fen, P.best.pv && P.best.pv.length ? P.best.pv : [P.best.uci], 6);
+      const bmo = Core.motifOf(fen, P.best.uci), bGain = matOf(best.end, color) - matOf(fen, color);
+      const m = { i, num: moveNum(fen), san: mv.san, cls: r.cls, loss: r.loss, before: r.before, after: r.after, kind: r.cls === 'miss' ? 'miss' : 'error' };
+      // what the better move does
+      const bs = Core.subj(P.best.ev, color);
+      m.better = { san: best.sans[0] || P.best.uci, line: best.text,
+        why: bs.mate && bs.v > 0 ? `It mates in ${bs.v}.` : bmo && bmo.motif === 'fork' ? `It is a fork${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'pin' ? `It pins your opponent's ${PNAME[bmo.pinned] || 'piece'}${bGain >= 2 ? ` and wins ${pts(bGain)}` : ''}.` : bmo && bmo.motif === 'free' ? `It wins ${PNAME[bmo.won] ? 'a ' + PNAME[bmo.won] : 'material'} for free.` : bGain >= 2 ? `The line wins ${pts(bGain)}.` : `It keeps the position ${evTxt(P.best.ev, color)}.` };
+      if (m.kind === 'miss') {
+        kinds.miss++;
+        const prev = game.moves[i - 1];
+        m.why = `Your opponent's ${prev ? moveNum(game.fens[i - 1]) + prev.san : 'last move'} was a mistake, and ${m.better.san} punished it. ${mv.san} let them off the hook (your win chance went from ${Math.round(r.before)}% to ${Math.round(r.after)}%).`;
+        return m;
+      }
+      // what your move allowed: their best reply, its theme, the material their line wins
+      if (Q && Q.best && i + 1 < game.fens.length) {
+        const rl = sanLine(Chess, game.fens[i + 1], Q.best.pv && Q.best.pv.length ? Q.best.pv : [Q.best.uci], 6);
+        const rmo = Core.motifOf(game.fens[i + 1], Q.best.uci), loss = matOf(game.fens[i + 1], color) - matOf(rl.end, color);
+        const qs = Core.subj(Q.ev, color), reply = rl.sans[0] || Q.best.uci, rnum = moveNum(game.fens[i + 1]);
+        const played = game.moves[i + 1], punished = played ? played.uci === Q.best.uci || (played.from + played.to + (played.promotion || '')) === Q.best.uci : null;
+        m.reply = { san: reply, num: rnum, line: rl.text, motif: rmo && rmo.motif, punished };
+        let why;
+        if (qs.mate && qs.v < 0) { why = qs.v === -1 ? `It allows mate in one: ${rl.text}.` : `It allows a forced mate in ${-qs.v}: ${rl.text}.`; kinds.mate++; }
+        else if (rmo && rmo.motif === 'mate') { why = `It allows ${rnum}${reply}, checkmate.`; kinds.mate++; }
+        else if (rmo && rmo.motif === 'fork') { why = `It allows ${rnum}${reply}, a fork${loss >= 1 ? ` that wins ${pts(loss)}` : ''}: ${rl.text}.`; kinds.tactic++; }
+        else if (rmo && rmo.motif === 'pin') { why = `It allows ${rnum}${reply}, pinning your ${PNAME[rmo.pinned] || 'piece'}${loss >= 1 ? `, and you lose ${pts(loss)}` : ''}: ${rl.text}.`; kinds.tactic++; }
+        else if (rmo && rmo.motif === 'free') { why = `It leaves your ${PNAME[rmo.won] || 'piece'} unprotected: ${rnum}${reply} takes it.`; kinds.hang++; }
+        else if (loss >= 2) { why = `After ${rnum}${reply} you lose ${pts(loss)}: ${rl.text}.`; kinds.hang++; }
+        else { why = `No material goes, but your position gets worse (${Math.round(r.before)}% to ${Math.round(r.after)}% win chance). Their best reply is ${rnum}${reply}: ${rl.text}.`; kinds.quiet++; }
+        if (punished === false && played) why += ` Your opponent missed it and played ${rnum}${played.san}.`;
+        else if (punished) why += ' Your opponent found it.';
+        m.why = why;
+      } else m.why = `It lost ${Math.round(r.loss)}% win chance.`;
+      return m;
+    });
+    // habits: what the errors have in common
+    const habits = [];
+    if (kinds.hang + kinds.tactic + kinds.mate >= 2) habits.push(`${kinds.hang + kinds.tactic + kinds.mate} of your errors gave your opponent a tactic or a free piece. Before each move, look at every check and capture your opponent would have after it.`);
+    else if (kinds.hang + kinds.tactic + kinds.mate === 1) habits.push('One error left a tactic or a free piece. A quick blunder check (their checks and captures after your move) catches most of these.');
+    if (kinds.miss >= 1) habits.push(`You missed ${kinds.miss === 1 ? 'a chance' : kinds.miss + ' chances'} to punish your opponent's mistakes. After their move, ask what it changed: what is now loose, what can be attacked.`);
+    if (kinds.quiet >= 2) habits.push('Some errors lost no material but made your position worse. Look for the move that improves your worst-placed piece, and avoid moves that weaken your king or leave weak squares.');
+    // the opening and the story
+    const firstOut = res.findIndex((r, i) => r.color === color && r.cls !== 'book' && !r.forced);
+    const story = [];
+    if (firstOut >= 0) story.push(`You left the opening book on ${moveNum(game.fens[firstOut])}${game.moves[firstOut].san}.`);
+    if (n >= 24 && positions[24]) story.push(`After 12 moves the position was ${evTxt(positions[24].ev, color)}.`);
+    if (turn) story.push(`The game turned on ${turn.num}${turn.san}: your win chance fell from ${Math.round(turn.before)}% to ${Math.round(turn.after)}% and never came back above 50%.`);
+    else if (result === 'loss') story.push('There was no single turning point: the position slipped away over several moves.');
+    const totErr = phases.reduce((t, x) => t + x.me.err, 0), worst = phases.slice().sort((a, b) => b.me.err - a.me.err)[0];
+    if (worst && totErr >= 2 && worst.me.err > totErr / 2) story.push(`Most of your errors came in the ${worst.ph} (${worst.me.err} of ${totErr}).`);
+    else if (totErr >= 2) story.push(`Your ${totErr} errors were spread over the game.`);
+    if (end) story.push(result === 'win' ? `You won by ${end}.` : result === 'loss' ? `You lost by ${end}.` : end === 'draw' ? 'The game was drawn.' : '');
+    // how the opponent played this game
+    const oppRes = res.filter(r => r.color === opp && r.cls !== 'book' && !r.forced);
+    const rates = {};
+    for (const x of phases) rates[x.ph] = { moves: x.opp.n, err: x.opp.err, bl: x.opp.bl };
+    return { result, end, story: story.filter(Boolean), phases, turn, moments, habits, kinds,
+      opp: { name: color === 'w' ? h.Black : h.White, moves: oppRes.length, acc: oppRes.length ? oppRes.reduce((t, r) => t + r.acc, 0) / oppRes.length : null, rates } };
+  }
+  // How to beat an opponent, from whatever is known about them. o: {name, rates: {opening|middlegame|endgame:
+  // {moves, err (mistakes + blunders + misses), bl}}, aggr, trade, styled (spectra known), lowWorse (they err more
+  // in time trouble), timeLoss, mateLoss (shares of their losses), short/long ({n, score}), source}
+  // -> [{t, d}] (a title and a sentence each), most useful first.
+  function beatTips(o) {
+    const out = [], nm = o.name || 'They';
+    const R = o.rates || {}, rate = k => R[k] && R[k].moves >= 8 ? (R[k].err / R[k].moves) * 100 : null;
+    const ph = ['opening', 'middlegame', 'endgame'].map(k => [k, rate(k)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]);
+    if (ph.length >= 2 && ph[0][1] >= ph[ph.length - 1][1] + 2) {
+      const [k, v] = ph[0];
+      out.push({ t: `Weakest in the ${k}`, d: k === 'endgame' ? `${nm} makes ${v.toFixed(1)} errors per 100 moves in endgames. Trade pieces when it is safe and take the game there.`
+        : k === 'opening' ? `${nm} makes ${v.toFixed(1)} errors per 100 moves in the opening. Play sharp, principled openings and punish loose moves early.`
+        : `${nm} makes ${v.toFixed(1)} errors per 100 moves in the middlegame. Keep pieces on and the position complicated instead of trading down.` });
+    }
+    if (o.lowWorse) out.push({ t: 'Cracks under time pressure', d: `${nm} errs more with little time left. Play at a steady pace yourself and keep the position complicated as the clocks run down.` });
+    if (o.timeLoss >= 0.3) out.push({ t: 'Loses on time', d: `${Math.round(o.timeLoss * 100)}% of ${nm}'s losses are on time. Don't rush into simplifications: a long, tense game favours you.` });
+    if (o.mateLoss >= 0.35) out.push({ t: 'King safety', d: `${Math.round(o.mateLoss * 100)}% of ${nm}'s losses end in checkmate. Aim your pieces at their king and look for attacking chances.` });
+    if (o.styled && o.aggr >= 62) out.push({ t: 'Aggressive player', d: `${nm} likes to attack. Castle early, keep pawns in front of your king, trade off their most active attacker and wait for the attack to overreach.` });
+    else if (o.styled && o.aggr <= 38) out.push({ t: 'Solid, passive player', d: `${nm} rarely attacks. Take space, build up calmly and start the play yourself: they tend to wait.` });
+    if (o.styled && o.trade >= 62) out.push({ t: 'Likes to trade', d: `${nm} trades pieces often. If you are the better tactician, avoid swaps and keep tension; when you are ahead, their trades help you.` });
+    else if (o.styled && o.trade <= 38) out.push({ t: 'Avoids trades', d: `${nm} keeps pieces on. Offering trades when you are ahead, or when their pieces are better, pushes them out of their comfort zone.` });
+    if (o.short && o.long && o.short.n >= 5 && o.long.n >= 5) {
+      const d = o.long.score - o.short.score;
+      if (d <= -0.15) out.push({ t: 'Fades in long games', d: `${nm} scores ${Math.round(o.long.score * 100)}% in games of 40+ moves but ${Math.round(o.short.score * 100)}% in short ones. Avoid early risks and play for a long game.` });
+      else if (d >= 0.15) out.push({ t: 'Dangerous in long games', d: `${nm} scores ${Math.round(o.long.score * 100)}% in games of 40+ moves but only ${Math.round(o.short.score * 100)}% in short ones. Look for an early fight and tactics.` });
+    }
+    return out;
+  }
+
+  return { phaseOf, clocks, baseTime, incTime, pawns, endgameType, openingName, openingFamily, summarize, aggregate, style, strength, areas, progress, takeaways, skills, coach, SKILL, botBook, persona, botBookMove, botPick, BIN, explainGame, beatTips, matOf };
 })();
 if (typeof module !== 'undefined') module.exports = Profile;

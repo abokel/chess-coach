@@ -4508,7 +4508,7 @@ const Courses = (() => {
     const score = r => (r === 'win' ? 1 : r === 'draw' ? .5 : 0);
     const tally = (map, key, res) => { const e = map.get(key) || { key, n: 0, pts: 0 }; e.n++; e.pts += score(res); map.set(key, e); };
     const top = map => [...map.values()].sort((a, b) => b.n - a.n).map(e => ({ ...e, score: e.pts / e.n }));
-    const first = { w: new Map(), e4: new Map(), d4: new Map(), other: new Map() };
+    const first = { w: new Map(), e4: new Map(), d4: new Map(), other: new Map() }, wvs = new Map(), len = { short: { n: 0, pts: 0 }, long: { n: 0, pts: 0 } };
     const courses = built.map(C => ({ C, nodes: new Map(), review: new Map(), left: new Map(), games: 0 }));
     const res = { win: 0, draw: 0, loss: 0 }, losses = { time: 0, mate: 0, resign: 0, other: 0 }, lossLen = [], tcs = new Map();
     let n = 0, asW = 0;
@@ -4521,8 +4521,10 @@ const Courses = (() => {
       const r = g.result === '1/2-1/2' ? 'draw' : (g.result === '1-0') === (col === 'w') ? 'win' : 'loss';
       n++; if (col === 'w') asW++; res[r]++;
       tcs.set(g.tc || 'other', (tcs.get(g.tc || 'other') || 0) + 1);
-      if (col === 'w') tally(first.w, sans[0], r);
+      if (col === 'w') { tally(first.w, sans[0], r); if (sans[1]) tally(wvs, sans[0] + ' ' + sans[1], r); }
       else if (sans[1]) tally(sans[0] === 'e4' ? first.e4 : sans[0] === 'd4' ? first.d4 : first.other, sans[1], r);
+      const fm = Math.ceil(sans.length / 2), L = fm <= 25 ? len.short : fm >= 40 ? len.long : null;
+      if (L) { L.n++; L.pts += score(r); }
       if (r === 'loss') {
         const term = (g.pgn.match(/\[Termination "([^"]*)"/) || [])[1] || '';
         const last = sans[sans.length - 1] || '';
@@ -4571,9 +4573,56 @@ const Courses = (() => {
       n, asWhite: asW, asBlack: n - asW, res, tcs: [...tcs.entries()].sort((a, b) => b[1] - a[1]),
       first: { w: top(first.w), e4: top(first.e4), d4: top(first.d4), other: top(first.other) },
       losses, lossMedian: lossLen.length ? lossLen[lossLen.length >> 1] : null, courses: per,
+      asWhiteVs: top(wvs), len: { short: { n: len.short.n, score: len.short.n ? len.short.pts / len.short.n : null }, long: { n: len.long.n, score: len.long.n ? len.long.pts / len.long.n : null } },
     };
   }
 
-  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep };
+
+  // What to play against a scouted player (P = prep()): a first move as White, a defence as Black against their
+  // usual first moves (your courses first), from their scores in these games. Pure and engine-free.
+  // -> {white: {move, course, why, reply}, black: [{first, share, course, why}]}
+  const WHITE_FOR = { e5: 'italian', c6: 'carow' };
+  function recommend(P) {
+    if (!P || !P.n) return null;
+    const pc = x => Math.round(x * 100) + '%', sum = l => l.reduce((t, m) => t + m.n, 0), pts = l => l.reduce((t, m) => t + m.score * m.n, 0);
+    const name = id => (LIST.find(c => c.id === id) || {}).name || id;
+    // as White: 1.e4 or 1.d4, by how they score as Black against each
+    const side = (mv, list) => { const n = sum(list); return { mv, n, score: n ? pts(list) / n : null, top: list[0] || null }; };
+    const E = side('e4', P.first.e4), D = side('d4', P.first.d4);
+    const courseFor = S => S.mv === 'd4' ? 'london' : S.top ? WHITE_FOR[S.top.key] || null : null;
+    let pick, why;
+    if (E.n >= 3 && D.n >= 3 && Math.abs(E.score - D.score) >= 0.1) {
+      pick = E.score < D.score ? E : D; const o = pick === E ? D : E;
+      why = `As Black they score ${pc(pick.score)} against 1.${pick.mv} (${pick.n} games) and ${pc(o.score)} against 1.${o.mv} (${o.n}).`;
+    } else if (E.n >= 3 || D.n >= 3) {
+      const S = [E, D].filter(x => x.n >= 3).sort((a, b) => a.score - b.score)[0];
+      const T = [E, D].find(x => x !== S);
+      const coveredS = !!courseFor(S), coveredT = !!courseFor(T);
+      pick = coveredS || !coveredT ? S : T;
+      why = pick === S ? `As Black they score ${pc(S.score)} against 1.${S.mv} (${S.n} games)` + (T.n ? `, ${pc(T.score)} against 1.${T.mv} (${T.n}).` : '; there is little data on 1.' + T.mv + '.') : `Their results against 1.${S.mv} and 1.${T.mv} are close; your course covers 1.${T.mv} best.`;
+    } else { pick = D; why = 'There are few of their games as Black, so play the London: your course covers every reply.'; }
+    const course = courseFor(pick);
+    if (pick.top) why += ` Against 1.${pick.mv} they usually reply 1...${pick.top.key} (${pick.top.n} of ${pick.n} games, scoring ${pc(pick.top.score)}).`;
+    why += course ? ` Your ${name(course)} course covers it.` : pick.mv === 'e4' ? ' None of your White courses covers that reply yet.' : '';
+    const white = { move: pick.mv, course, why, reply: pick.top, n: pick.n, score: pick.score };
+    // as Black: against each of their main first moves
+    const tot = sum(P.first.w), black = [];
+    for (const f of P.first.w.slice(0, 3)) {
+      if (f.n < 2 && f.n / Math.max(1, tot) < 0.2) continue;
+      let course, reply;
+      const lond = (P.courses.find(c => c.id === 'vslondon') || {}).games || 0;
+      if (f.key === 'e4') { course = 'caro'; reply = 'c6'; }
+      else if (f.key === 'd4') { course = lond >= Math.max(2, f.n * 0.3) ? 'vslondon' : 'slav'; reply = 'd5'; }
+      else { course = 'vsflank'; reply = null; }
+      const vs = reply && P.asWhiteVs.find(x => x.key === f.key + ' ' + reply);
+      let w = `They open 1.${f.key} in ${pc(f.n / Math.max(1, tot))} of their White games (scoring ${pc(f.score)}). Play your ${name(course)} course`;
+      w += course === 'vslondon' ? `: ${lond} of their 1.d4 games went into the London.` : '.';
+      if (vs) w += ` Against 1...${reply} they scored ${pc(vs.score)} (${vs.n} game${vs.n === 1 ? '' : 's'}).`;
+      black.push({ first: f.key, share: f.n / Math.max(1, tot), course, why: w });
+    }
+    return { white, black };
+  }
+
+  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
 })();
 if (typeof module !== 'undefined') module.exports = Courses;

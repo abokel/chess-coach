@@ -107,6 +107,20 @@ check(Courses.status(undefined, 1) === 'new', 'status: untouched line is new');
   check(lon.games === 2 && lon.left.some(x => x.path.join(' ') === 'd4 d5 Bf4 Qd7'), 'prep: where they leave your London');
   check(caro.review.length && caro.review.every(r => built.find(c => c.id === 'caro').byId.has(r.line)), 'prep: lines to review are course lines');
   check(!P.courses.find(c => c.id === 'slav').games, 'prep: a course for the colour they never face is empty');
+  const R0 = Courses.recommend(P);
+  check(R0.white.move === 'd4' && R0.white.course === 'london' && /few/.test(R0.white.why), 'recommend: little data as Black, the London (' + R0.white.why + ')');
+  check(R0.black.length === 1 && R0.black[0].first === 'e4' && R0.black[0].course === 'caro' && /scored 50%/.test(R0.black[0].why), 'recommend: against their 1.e4, the Caro-Kann, with their score against it (' + R0.black[0].why + ')');
+  check(P.len.short.n === 4 && P.len.long.n === 0, 'prep: short and long games');
+  // as Black they lose to 1.e4 and hold 1.d4; as White 1.d4 into the London
+  const more = [];
+  for (let k = 0; k < 4; k++) more.push(G('a' + k, 'opp', '1-0', '1.e4 e5 2.Nf3 Nc6 3.Bc4'));
+  more.push(G('b0', 'opp', '0-1', '1.e4 c5'));
+  for (let k = 0; k < 4; k++) more.push(G('c' + k, 'opp', k ? '0-1' : '1/2-1/2', '1.d4 d5 2.c4 e6'));
+  for (let k = 0; k < 3; k++) more.push(G('opp', 'd' + k, '1-0', '1.d4 d5 2.Bf4 Nf6 3.e3'));
+  const P2 = Courses.prep('opp', more, built, Chess), R2 = Courses.recommend(P2);
+  check(R2.white.move === 'e4' && R2.white.course === 'italian' && R2.white.reply.key === 'e5' && /20%/.test(R2.white.why) && /88%/.test(R2.white.why), 'recommend: 1.e4 (they score 20% against it, 88% against 1.d4), Italian against their 1...e5 (' + R2.white.why + ')');
+  check(R2.black[0].first === 'd4' && R2.black[0].course === 'vslondon' && /London/.test(R2.black[0].why), 'recommend: they play the London, so Beat the London (' + R2.black[0].why + ')');
+  check(Courses.recommend({ n: 0 }) === null, 'recommend: no games, nothing');
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

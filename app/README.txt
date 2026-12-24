@@ -31,6 +31,9 @@ USE IT
      on the board" to see your move (red) against the engine's (green) and step
      through the better line. "Play from here" lets you play on from any position
      against Stockfish; "Retry my mistakes" turns the game's errors into practice.
+     "Explain this game" writes up the whole game: where it turned, why each big
+     mistake lost, what you should have played, and how to beat that opponent
+     (scout them for which opening to play next time).
      While the program is open it checks for new games every 5 minutes and reviews
      them in the background; a notice pops up with "Open review" (turn it off with
      "Review new games automatically" under your game list).
@@ -72,6 +75,8 @@ USE IT
      full-strength Stockfish, and you can play a full game at 7 strength levels.
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
+     It also recommends what to play: a first move as White and a defence as Black,
+     from how they score, plus tips on how to beat them.
      "Practice bots": after scouting a player, "Build the bot" analyzes some of their
      games and makes a bot that plays their openings (as often as they played them),
      makes mistakes about as often as they do, and leans to their style. Play it as

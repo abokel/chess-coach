@@ -36,7 +36,12 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .tabs button[aria-selected=true]{color:#fff;border-bottom-color:#9ad05f}
 @media(max-width:480px){.tabs .in{gap:0}.tabs button{padding:12px 10px}}
 .tabs .lookbtn{margin-left:auto;font-weight:500;color:#c9d8b8}.tabs .lookbtn:hover{color:#fff}.tabs .bkbtn{margin-left:0}
-.bkcard{max-width:640px;margin:0 auto}.bkcard h3{margin:14px 0 6px;font-size:16px}.bkcard .row{gap:10px;flex-wrap:wrap}
+.bkcard{max-width:640px;margin:0 auto}.excard{max-width:980px;margin:0 auto}.excard h3{margin:18px 0 8px;font-size:17px}.excard p{line-height:1.55;margin:6px 0}
+.exm{display:grid;grid-template-columns:180px 1fr;gap:14px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:var(--panel2)}.exm .board.mini{width:180px}.exm h4{margin:0 0 4px;font-size:16px}.exm .ln{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute)}
+.extips{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.extips div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}.extips b{display:block;margin-bottom:4px}
+.extab{border-collapse:collapse;margin-top:8px}.extab th,.extab td{padding:4px 10px;text-align:left;border-bottom:1px solid var(--line)}
+.exrec{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:8px}.exrec>div{border:1px solid var(--acc);border-radius:10px;padding:10px 12px;background:var(--panel2)}.exrec .mv{font-size:22px;font-weight:800;margin:2px 0 6px}
+@media(max-width:600px){.exm{grid-template-columns:1fr}.exm .board.mini{width:100%;max-width:260px}}.bkcard h3{margin:14px 0 6px;font-size:16px}.bkcard .row{gap:10px;flex-wrap:wrap}
 .bksum{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2);margin:10px 0}
 </style>
 <nav class="tabs" role="tablist"><div class="in">
@@ -125,6 +130,7 @@ main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;grid-tem
     <button id="playhere" title="Play on from this position against Stockfish" disabled>♞ Play from here</button>
     <button id="anhere" title="Open this position on the analysis board" disabled>⌕ Analyze position</button>
     <button id="retry" title="Turn your mistakes in this game into practice positions" disabled>↻ Retry my mistakes</button>
+    <button id="explbtn" title="A plain-language write-up of this game: where it turned, why your mistakes lost, what to play instead, and how to beat this opponent" disabled>📝 Explain this game</button>
     <button id="guessbtn" title="Replay this game and guess each of your moves before you see it" disabled>? Guess the move</button><span class="small" id="guesslast"></span>
   </div>
   <div class="expl" id="expl" aria-live="polite"></div>
@@ -1003,6 +1009,12 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
   </div>
 </section>
 
+<section id="exov" class="playov" hidden aria-label="Explain this game">
+  <div class="card excard"><div class="phead"><h2 id="exh">Explain this game</h2><button class="btn" id="exclose">Close</button></div>
+    <div id="exout"></div>
+  </div>
+</section>
+
 <section id="lookov" class="playov" hidden aria-label="Board and sounds">
   <div class="card lookcard"><div class="phead"><h2>Board and sounds</h2><button class="btn" id="lookclose">Close</button></div>
     <div class="lookgrid"><div class="board lookboard" id="lookboard"></div><div>
@@ -1636,7 +1648,7 @@ function renderMoves() {
 }
 function render() {
   renderBoard(); renderEval(); renderPlayers();
-  $('playhere').disabled = !S.game; $('anhere').disabled = !S.game; $('retry').disabled = !S.game || S.busy || !S.res.length;
+  $('playhere').disabled = !S.game; $('anhere').disabled = !S.game; $('retry').disabled = !S.game || S.busy || !S.res.length; $('explbtn').disabled = !S.game || S.busy || S.res.length < S.game.moves.length || !S.game.moves.length;
   gsButton();
   if (S.game) { renderSummary(); renderGraph(); renderExpl(); renderMoves(); }
 }
@@ -4323,24 +4335,69 @@ async function scout() {
   const g = ++PREP.gen, say = t => { if (PREP.gen === g) $('prepst').textContent = t; };
   $('prepgo').disabled = true; $('prepout').innerHTML = '';
   try {
-    let items = [];
-    if (site === 'chesscom') {
-      const months = await ccMonths(user);
-      for (let mi = months.length - 1; mi >= 0 && mi >= months.length - 6 && items.length < 200; mi--) {
-        say(`Fetching ${user}'s chess.com games (${months[mi].slice(-7)}, ${items.length} so far)…`);
-        items = items.concat((await ccMonth(months[mi])).reverse());
-      }
-    } else items = (await liStream(user, 'max=200', t => say(t.replace('Fetching from lichess', `Fetching ${user}'s lichess games`)))).items;
+    const items = await fetchPlayerGames(site, user, say);
     if (PREP.gen !== g) return;
-    items = items.filter(it => !isBot(it)).slice(0, 200);
-    for (const c of Courses.LIST) if (!LEARN.built.has(c.id)) LEARN.built.set(c.id, Courses.build(c, Chess));
-    const P = Courses.prep(user, items, Courses.LIST.map(c => LEARN.built.get(c.id)), Chess);
+    const P = prepOf(user, items);
     PREP.res = { P, user, site, items };
     say(P.n ? `${P.n} recent games of ${user} (bots left out).` : `No games found for ${user}.`);
     renderPrep(); renderPrepBot();
   } catch (e) {
     say(e.code === 404 ? `No ${site === 'chesscom' ? 'chess.com' : 'lichess'} player called "${user}".` : 'Couldn\'t fetch the games: ' + (e.message || e));
   } finally { if (PREP.gen === g) $('prepgo').disabled = false; }
+}
+// a player's recent games (chess.com: newest months, up to 6 months or 200 games; lichess: the last 200), bots left out
+async function fetchPlayerGames(site, user, say) {
+  let items = [];
+  if (site === 'chesscom') {
+    const months = await ccMonths(user);
+    for (let mi = months.length - 1; mi >= 0 && mi >= months.length - 6 && items.length < 200; mi--) {
+      say(`Fetching ${user}'s chess.com games (${months[mi].slice(-7)}, ${items.length} so far)…`);
+      items = items.concat((await ccMonth(months[mi])).reverse());
+    }
+  } else items = (await liStream(user, 'max=200', t => say(t.replace('Fetching from lichess', `Fetching ${user}'s lichess games`)))).items;
+  return items.filter(it => !isBot(it)).slice(0, 200);
+}
+function prepOf(user, items) {
+  for (const c of Courses.LIST) if (!LEARN.built.has(c.id)) LEARN.built.set(c.id, Courses.build(c, Chess));
+  return Courses.prep(user, items, Courses.LIST.map(c => LEARN.built.get(c.id)), Chess);
+}
+// what Profile.beatTips needs, from a practice bot's persona (their analyzed games) and/or a scout (Courses.prep)
+function tipsInput(name, persona, P) {
+  const o = { name };
+  if (persona && persona.loss) {
+    o.rates = {};
+    let n = 0, e = 0;
+    for (const k of ['opening', 'middlegame', 'endgame']) { const a = persona.loss[k] || []; o.rates[k] = { moves: a.length, err: a.filter(x => x >= 9).length, bl: a.filter(x => x >= 20).length }; n += a.length; e += o.rates[k].err; }
+    const low = persona.lossLow || [];
+    if (low.length >= 15 && n) o.lowWorse = low.filter(x => x >= 9).length / low.length > 1.3 * e / n;
+    if (persona.styled) Object.assign(o, { styled: true, aggr: persona.aggr, trade: persona.trade });
+  }
+  if (P && P.n) {
+    if (P.res.loss >= 5) { o.timeLoss = P.losses.time / P.res.loss; o.mateLoss = P.losses.mate / P.res.loss; }
+    if (P.len) { o.short = P.len.short; o.long = P.len.long; }
+  }
+  return o;
+}
+const tipsHtml = T => T.length ? `<div class="extips">${T.map(x => `<div><b>${esc(x.t)}</b><span class="small">${esc(x.d)}</span></div>`).join('')}</div>` : '';
+const courseName = id => (Courses.LIST.find(c => c.id === id) || {}).name || id;
+// "What to play" boxes from Courses.recommend; data-popen opens a course
+function recHtml(R, user) {
+  if (!R) return '';
+  const w = R.white, btn = id => id ? `<button class="btn" data-popen="${id}">Open the ${esc(courseName(id))} course</button>` : '';
+  let h = `<div class="exrec"><div><span class="small">As White against ${esc(user)}</span><div class="mv">1.${esc(w.move)}${w.course ? ` <span class="small">(${esc(courseName(w.course))})</span>` : ''}</div><p class="small">${esc(w.why)}</p>${btn(w.course)}</div>`;
+  if (R.black.length) h += `<div><span class="small">As Black against ${esc(user)}</span>${R.black.map(b => `<div class="mv">vs 1.${esc(b.first)}: ${esc(courseName(b.course))}</div><p class="small">${esc(b.why)}</p>${btn(b.course)}`).join('')}</div>`;
+  else h += `<div><span class="small">As Black</span><p class="small">There are too few of their games as White to say what they open with.</p></div>`;
+  return h + '</div>';
+}
+async function openCourseFrom(id) {
+  $('exov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : '';
+  $('t-learn').click(); await loadCourse(id); renderLearn();
+  $('tab-learn').scrollIntoView({ block: 'start' });
+}
+async function savedPersona(name) {
+  if (!BOT.loaded) { BOT.loaded = true; const v = await Store.get('meta', 'bots').catch(() => null); BOT.list = (v && v.list) || []; }
+  const e = BOT.list.find(b => String(b.name).toLowerCase() === String(name || '').toLowerCase());
+  return e ? Store.get('meta', 'bot:' + e.id).catch(() => null) : null;
 }
 function prepMoves(path) { return path.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : i === 1 ? '1...' : '') + s).join(' ').replace(/(\d+\.) /g, '$1'); }
 function renderPrep() {
@@ -4352,6 +4409,8 @@ function renderPrep() {
   const lossTxt = nl ? `Their ${nl} losses: ${[[L.mate, 'checkmated'], [L.resign, 'resigned'], [L.time, 'on time']].filter(x => x[0]).map(([k, t]) => `${pc(k, nl)} ${t}`).join(', ')}${P.lossMedian ? `, after ${P.lossMedian} moves (median)` : ''}.` : 'No losses in these games.';
   let h = `<div class="cstats">${[[P.n, 'games'], [`${P.res.win}-${P.res.draw}-${P.res.loss}`, 'won-drawn-lost'], [`${P.asWhite} / ${P.asBlack}`, 'as White / Black'], [P.tcs.slice(0, 2).map(([t, k]) => `${esc(t)} ${k}`).join(', '), 'time controls']].map(([v, k]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
     <p class="small">${esc(lossTxt)}</p>
+    <h3>What to play against ${esc(user)}</h3>${recHtml(Courses.recommend(P), user)}
+    <div id="preptips"></div>
     <h3>What ${esc(user)} plays</h3><div class="prepgrid">${firsts(P.first.w, sum(P.first.w), 'As White, first move')}${firsts(P.first.e4, sum(P.first.e4), 'As Black against 1.e4')}${firsts(P.first.d4, sum(P.first.d4), 'As Black against 1.d4')}${firsts(P.first.other, sum(P.first.other), 'As Black against other first moves')}</div>`;
   const met = P.courses.filter(c => c.games);
   if (!met.length) h += `<p class="small">None of their games reached your courses' positions.</p>`;
@@ -4371,10 +4430,20 @@ function renderPrep() {
     h += `</div>`;
   }
   $('prepout').innerHTML = h;
+  prepTips();
+}
+// "How to beat them": from the scout, plus their practice bot's analysis when there is one
+async function prepTips() {
+  const { P, user, site } = PREP.res, g = PREP.gen;
+  const persona = await Store.get('meta', 'bot:' + botId(site, user)).catch(() => null);
+  if (PREP.gen !== g || !$('preptips')) return;
+  const T = Profile.beatTips(tipsInput(user, persona, P));
+  $('preptips').innerHTML = T.length ? `<h3>How to beat ${esc(user)}</h3>${tipsHtml(T)}${persona ? '' : '<p class="small">Build their practice bot below for tips from how they play (their weak phase, style and time trouble).</p>'}` : (persona ? '' : '<p class="small">Build their practice bot below for tips on how to beat them.</p>');
 }
 $('prepgo').addEventListener('click', scout);
 $('prepuser').addEventListener('keydown', e => { if (e.key === 'Enter') scout(); });
 $('prepout').addEventListener('click', async e => {
+  const o = e.target.closest('[data-popen]'); if (o) { e.stopPropagation(); await loadCourse(o.dataset.popen); renderLearn(); $('lpick') && $('tab-learn').scrollIntoView({ block: 'start' }); return; }
   const b = e.target.closest('[data-pline]'); if (!b) return;
   e.stopPropagation();
   await loadCourse(b.dataset.pcourse); renderLearn();
@@ -4382,6 +4451,86 @@ $('prepout').addEventListener('click', async e => {
   startLearn(lstat(L) === 'new' ? 'learn' : 'drill', b.dataset.pline);
 });
 window.ChessCoach.PREP = PREP;
+
+
+// ---------- explain this game ----------
+// The review's "Explain this game": Profile.explainGame turns the analysis into a write-up (story, phases, the
+// costliest moments with why they lost and the better move, habits), then "How to beat <opponent>" from their
+// practice bot (if built), this game, and a scout of their recent games (opening to play, Courses.recommend).
+const EX = { gen: 0, E: null, c: 'w', site: 'chesscom', opp: '', persona: null, scout: null, msg: '' };
+async function openExplain() {
+  if (!S.game || S.busy || S.res.length < S.game.moves.length) return;
+  const g = ++EX.gen, h = S.game.headers || {};
+  EX.c = myColor(); EX.E = Profile.explainGame(S.game, S.pos, S.res, EX.c, Chess);
+  EX.site = /lichess/i.test(h.Site || '') ? 'lichess' : 'chesscom';
+  EX.opp = EX.E.opp.name && EX.E.opp.name !== '?' ? EX.E.opp.name : '';
+  EX.persona = null; EX.scout = null; EX.msg = '';
+  const E = EX.E;
+  $('exh').textContent = (E.result === 'loss' ? 'Why this game went wrong' : E.result === 'win' ? 'How this game was won' : 'How this game went') + (EX.opp ? `: you vs ${EX.opp}` : '');
+  $('exov').hidden = false; document.body.style.overflow = 'hidden'; $('exov').scrollTop = 0;
+  renderExplain();
+  if (EX.opp) { const P = await savedPersona(EX.opp); if (EX.gen === g && P) { EX.persona = P; renderExplain(); } }
+}
+function renderExplain() {
+  const E = EX.E, c = EX.c, g = S.game, opp = EX.opp || 'your opponent', pc = v => v == null ? '–' : Math.round(v) + '%';
+  let h = `<p>${E.story.map(esc).join(' ')}</p>`;
+  h += `<table class="small extab"><thead><tr><th></th><th>Your accuracy</th><th>Your errors</th><th>${esc(opp)}'s accuracy</th><th>Their errors</th></tr></thead><tbody>${E.phases.map(x => `<tr><td>${x.ph[0].toUpperCase() + x.ph.slice(1)}</td><td>${pc(x.me.acc)}</td><td>${x.me.err}${x.me.bl ? ` (${x.me.bl} blunder${x.me.bl > 1 ? 's' : ''})` : ''}</td><td>${pc(x.opp.acc)}</td><td>${x.opp.err}</td></tr>`).join('')}</tbody></table>`;
+  h += `<h3>${E.moments.length ? 'Where it went wrong' : 'Your moves'}</h3>`;
+  if (!E.moments.length) h += `<p>You made no mistakes, misses or blunders in this game.${E.result === 'loss' ? ' Your opponent simply played better: the inaccuracies added up.' : ''}</p>`;
+  for (const m of E.moments) {
+    const fen = g.fens[m.i], mv = g.moves[m.i], best = S.pos[m.i].best;
+    const arrows = [{ uci: mv.from + mv.to, color: RED }, best && best.uci !== mv.from + mv.to + (mv.promotion || '') ? { uci: best.uci, color: GREEN } : null].filter(Boolean);
+    h += `<div class="exm">${miniBoard(fen, c === 'b', arrows)}<div>
+      <h4>${esc(m.num + m.san)} <span style="color:${CL[m.cls].c}">${CL[m.cls].s} ${CL[m.cls].n}</span> <span class="small">win chance ${Math.round(m.before)}% → ${Math.round(m.after)}%</span></h4>
+      <p><b>Why it went wrong:</b> ${esc(m.why)}</p>
+      <p><b>What you should have played:</b> ${esc(m.num + m.better.san)}. ${esc(m.better.why)}</p>
+      ${m.better.line ? `<p class="ln">${esc(m.better.line)}</p>` : ''}
+      <div class="row"><button class="btn" data-exi="${m.i}">Show on the board</button></div></div></div>`;
+  }
+  if (E.habits.length) h += `<h3>What to work on</h3><ul>${E.habits.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  // how to beat them
+  if (EX.opp) {
+    const P = EX.scout && EX.scout.P;
+    const base = tipsInput(EX.opp, EX.persona, P);
+    if (!EX.persona) base.rates = E.opp.rates; // only this game: its phases (8+ moves each)
+    const T = Profile.beatTips(base);
+    h += `<h3>How to beat ${esc(EX.opp)}</h3>`;
+    const o = E.opp, weak = E.phases.filter(x => x.opp.err).map(x => `${x.opp.err} in the ${x.ph}`);
+    h += `<p>In this game ${esc(EX.opp)} played at ${pc(o.acc)} accuracy${weak.length ? ` and made ${weak.join(', ')}` : ' without a mistake'}.`;
+    const missed = E.moments.filter(m => m.reply && m.reply.punished === false).length;
+    if (missed) h += ` They missed ${missed === 1 ? 'the punishment of one of your errors' : `the punishment of ${missed} of your errors`}, so they don't always see tactics.`;
+    h += '</p>';
+    h += T.length ? tipsHtml(T) : '';
+    if (EX.persona) h += `<p class="small">From ${esc(EX.opp)}'s practice bot (${EX.persona.na || EX.persona.n} analyzed games). <button class="btn" data-exbot>Practise against their bot</button></p>`;
+    if (P) {
+      h += P.n ? `<h3>Next time: what to play against ${esc(EX.opp)}</h3>${recHtml(Courses.recommend(P), EX.opp)}<p class="small">From their last ${P.n} games.</p>` : `<p class="small">No recent games found for ${esc(EX.opp)}.</p>`;
+    } else h += `<div class="row"><button class="btn primary" data-exscout>Scout ${esc(EX.opp)}: which opening to play next time</button><span class="small" id="exst">${esc(EX.msg)}</span></div><p class="small">Fetches their recent ${EX.site === 'lichess' ? 'lichess' : 'chess.com'} games (no engine, a few seconds) for an opening recommendation and more tips.</p>`;
+  }
+  $('exout').innerHTML = h;
+}
+async function exScout() {
+  const g = EX.gen, user = EX.opp, say = t => { if (EX.gen === g) { EX.msg = t; if ($('exst')) $('exst').textContent = t; } };
+  const b = $('exout').querySelector('[data-exscout]'); if (b) b.disabled = true;
+  try {
+    const items = await fetchPlayerGames(EX.site, user, say);
+    if (EX.gen !== g) return;
+    EX.scout = { P: prepOf(user, items) }; renderExplain();
+  } catch (e) {
+    say(e.code === 404 ? `No ${EX.site === 'lichess' ? 'lichess' : 'chess.com'} player called "${user}".` : 'Couldn\'t fetch their games: ' + (e.message || e));
+    if (b) b.disabled = false;
+  }
+}
+function closeExplain() { EX.gen++; $('exov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; }
+$('explbtn').addEventListener('click', openExplain);
+$('exclose').addEventListener('click', closeExplain);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('exov').hidden) closeExplain(); });
+$('exout').addEventListener('click', e => {
+  const i = e.target.closest('[data-exi]'); if (i) { closeExplain(); showBetter(+i.dataset.exi); $('board').scrollIntoView({ block: 'center' }); return; }
+  if (e.target.closest('[data-exscout]')) return exScout();
+  const o = e.target.closest('[data-popen]'); if (o) return openCourseFrom(o.dataset.popen);
+  if (e.target.closest('[data-exbot]') && EX.persona) { closeExplain(); playBot(botId(EX.persona.site, EX.persona.name), EX.c); }
+});
+Object.assign(window.ChessCoach, { EX, openExplain, recommend: Courses.recommend });
 
 // ---------- your games picker (Review tab) ----------
 function renderPicker() {
@@ -4488,7 +4637,7 @@ async function saveBot(P) {
   const e = { id, name: P.name, site: P.site, built: P.built, elo: P.elo, acc: P.acc, gr: P.gr, n: P.n, na: P.na, bph: P.perHundred.blunders, aggr: P.aggr, trade: P.trade, styled: P.styled };
   BOT.list = [e, ...BOT.list.filter(x => x.id !== id)];
   await Store.put('meta', 'bots', { list: BOT.list });
-  renderBots(); if (PREP.res) renderPrepBot();
+  renderBots(); if (PREP.res) { renderPrepBot(); prepTips(); }
   return id;
 }
 async function buildBotFromPrep() {

@@ -221,5 +221,46 @@ check(Profile.aggregate([black, white]).areas.list.length === 4, 'aggregate incl
   check(P2.tc === '600+0' && Array.isArray(P2.lossLow), 'persona: their usual time control (' + P2.tc + '), daily games left out');
 }
 
+// 10. Explaining a game and tips to beat an opponent
+{
+  for (const c of ['w', 'b']) {
+    const E = Profile.explainGame(g, D.pos, res, c, Chess);
+    const mine = res.filter(r => r.color === c && ['mistake', 'blunder', 'miss'].includes(r.cls)).length;
+    check(E.moments.length === Math.min(5, mine) && E.moments.every((m, k) => !k || E.moments[k - 1].i < m.i), `explain (${c}): the costliest errors, in game order (${E.moments.length} of ${mine})`);
+    check(E.moments.every(m => m.why && m.why.length > 20 && m.better && m.better.san && m.better.why && m.better.line), `explain (${c}): each moment says why and what was better`);
+    check(E.story.length >= 2 && E.phases.length >= 2 && E.opp.moves > 0, `explain (${c}): a story, per-phase numbers and the opponent's play`);
+    const bl = E.moments.find(m => m.cls === 'blunder');
+    if (bl) check(bl.reply && bl.reply.san && bl.why.includes(bl.reply.san), `explain (${c}): a blunder names the reply it allowed (${bl.num}${bl.san}: ${bl.why.slice(0, 90)})`);
+    check(!E.moments.some(m => /undefined|NaN/.test(m.why + m.better.why + m.better.line)) && !E.story.some(x => /undefined|NaN/.test(x)), `explain (${c}): no undefined or NaN in the text`);
+  }
+  // a hand-made blunder: 1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6?? 4.Qxf7# style: the reply is mate
+  const pgn2 = '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0';
+  const g2 = G.prepareGame(pgn2, Chess);
+  const ev = cp => ({ cp }), mate = (m) => ({ mate: m });
+  const P2 = [
+    { ev: ev(30), best: { uci: 'e2e4', ev: ev(30), pv: ['e2e4'] }, second: { uci: 'd2d4', ev: ev(25) } },
+    { ev: ev(30), best: { uci: 'e7e5', ev: ev(30), pv: ['e7e5'] }, second: { uci: 'c7c5', ev: ev(35) } },
+    { ev: ev(30), best: { uci: 'g1f3', ev: ev(30), pv: ['g1f3'] }, second: { uci: 'd2d4', ev: ev(25) } },
+    { ev: ev(0), best: { uci: 'b8c6', ev: ev(0), pv: ['b8c6'] }, second: { uci: 'd7d6', ev: ev(10) } },
+    { ev: ev(0), best: { uci: 'f1c4', ev: ev(0), pv: ['f1c4'] }, second: { uci: 'd2d3', ev: ev(-10) } },
+    { ev: ev(0), best: { uci: 'g7g6', ev: ev(0), pv: ['g7g6', 'h5f3', 'g8f6'] }, second: { uci: 'd8e7', ev: ev(10) } },
+    { ev: { mate: 1 }, best: { uci: 'h5f7', ev: { mate: 1 }, pv: ['h5f7'] }, second: { uci: 'h5f3', ev: ev(50) } },
+    { ev: { mate: 0, winner: 'w' }, best: null },
+  ];
+  const r2 = Core.classifyGame(g2.moves, P2);
+  const E2 = Profile.explainGame(g2, P2, r2, 'b', Chess);
+  const m2 = E2.moments.find(m => m.san === 'Nf6');
+  check(m2 && /mate/.test(m2.why) && m2.why.includes('Qxf7#') && m2.better.san === 'g6' && /Your opponent found it/.test(m2.why), 'explain: 3...Nf6 allows mate on f7, better was 3...g6 (' + (m2 ? m2.why : 'none') + ')');
+  check(E2.result === 'loss' && E2.end === 'checkmate' && E2.story.some(x => x.includes('checkmate')), 'explain: the result and how it ended');
+  check(E2.habits.length >= 1, 'explain: a habit to work on');
+  // tips
+  const T1 = Profile.beatTips({ name: 'Rival', rates: { opening: { moves: 40, err: 1 }, middlegame: { moves: 60, err: 3 }, endgame: { moves: 30, err: 6 } }, aggr: 75, trade: 30, styled: true, lowWorse: true, timeLoss: 0.4, mateLoss: 0.1 });
+  const tt = T1.map(x => x.t);
+  check(tt[0] === 'Weakest in the endgame' && tt.includes('Cracks under time pressure') && tt.includes('Loses on time') && tt.includes('Aggressive player') && tt.includes('Avoids trades') && !tt.includes('King safety'), 'beatTips: from phase errors, time, style (' + tt.join(', ') + ')');
+  check(Profile.beatTips({ name: 'X' }).length === 0, 'beatTips: nothing known, no tips');
+  const T2 = Profile.beatTips({ name: 'Y', short: { n: 10, score: 0.7 }, long: { n: 8, score: 0.3 } });
+  check(T2.length === 1 && T2[0].t === 'Fades in long games', 'beatTips: long vs short games');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
