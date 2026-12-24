@@ -214,6 +214,11 @@ check(Profile.aggregate([black, white]).areas.list.length === 4, 'aggregate incl
   const cc2 = [{ uci: 'q', loss: 0, cpl: 0 }, { uci: 'x', loss: 0.3, cpl: 0, cap: true }];
   const share = P0 => { let n = 0; for (let i = 0; i < 3000; i++) if (Profile.botPick(P0, cc2, 'middlegame', rnd) === 'x') n++; return n / 3000; };
   check(share(aggr) > share(quiet) + 0.3, 'botPick: an aggressive player prefers the capture, a quiet one the quiet move');
+  const panicky = { ...careful, lossLow: Array(20).fill(35) };
+  let lowBl = 0, calmBl = 0; for (let i = 0; i < 2000; i++) { if (Profile.botPick(panicky, cands, 'middlegame', rnd, true) === 'd') lowBl++; if (Profile.botPick(panicky, cands, 'middlegame', rnd, false) === 'd') calmBl++; }
+  check(lowBl > 1900 && calmBl === 0, 'botPick: in time trouble it errs like they did with little time left');
+  const P2 = Profile.persona([{ ...black, tc: '600' }, { ...white, tc: '600' }, { ...opera, tc: '180+2' }, { ...black, id: 'x', tc: '1/86400' }], [], {});
+  check(P2.tc === '600+0' && Array.isArray(P2.lossLow), 'persona: their usual time control (' + P2.tc + '), daily games left out');
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

@@ -64,7 +64,7 @@ async def run(url):
         h = await pg.evaluate("ChessCoach.PL.b.history()")
         check(h[0] in ("e4", "d4"), "as White the bot plays Tester's first move (" + h[0] + ")")
         side = await pg.inner_text("#plside")
-        check("From Tester's games" in side and await pg.is_disabled("#pllevel"), "it says the move came from their games; no strength to pick (" + side.replace("\n", " | ") + ")")
+        check("From Tester's games" in side and not await pg.is_visible("#pllevel"), "it says the move came from their games; no strength to pick (" + side.replace("\n", " | ") + ")")
         check("Tester bot" in await pg.inner_text("#pltitle") and "Practice bot" in await pg.inner_text("#plmode"), "play mode names the bot")
         await pg.click('[data-pl="close"]') if await pg.locator('[data-pl="close"]').count() else await pg.keyboard.press("Escape")
         await pg.wait_for_timeout(300)

@@ -744,11 +744,17 @@ const Profile = (() => {
   // sums: Profile.summarize() outputs of analyzed games (the player's side); lines: as botBook (all games)
   function persona(sums, lines, meta = {}) {
     const g = sums.filter(Boolean), PH = ['opening', 'middlegame', 'endgame'];
-    const loss = { opening: [], middlegame: [], endgame: [] };
+    const loss = { opening: [], middlegame: [], endgame: [] }, lossLow = [];
     for (const x of g) for (const m of x.moves) {
       if (m.cls === 'book' || m.forced || m.loss == null || !loss[m.phase]) continue;
-      loss[m.phase].push(Math.round(Math.max(0, m.loss) * 10) / 10);
+      const v = Math.round(Math.max(0, m.loss) * 10) / 10;
+      loss[m.phase].push(v);
+      if (m.low) lossLow.push(v); // played with under 10% of the clock left
     }
+    // their usual time control ("base+increment" in seconds; daily games left out)
+    const tcs = {};
+    for (const x of g) { const b = baseTime(x.tc); if (b) { const k = b + '+' + (incTime(x.tc) || 0); tcs[k] = (tcs[k] || 0) + 1; } }
+    const tc = Object.keys(tcs).sort((a, b) => tcs[b] - tcs[a])[0] || null;
     const rates = {};
     for (const ph of PH) {
       const a = loss[ph], r = { moves: a.length };
@@ -764,7 +770,7 @@ const Profile = (() => {
       elo: med(g.map(x => +x.elo || null)), acc: med(g.map(x => x.acc)), gr: med(g.map(x => x.gr)),
       perHundred: { blunders: all.length ? all.filter(v => v >= 20).length / all.length * 100 : 0, mistakes: all.length ? all.filter(v => v >= 9 && v < 20).length / all.length * 100 : 0 },
       aggr: sp('aggr'), trade: sp('trade'), styled: !!st.spectra,
-      loss, rates, book: botBook(lines),
+      loss, lossLow, tc, rates, book: botBook(lines),
     };
   }
   // The persona's book move here, or null. rnd() in [0, 1).
@@ -780,10 +786,12 @@ const Profile = (() => {
   // phase, take the moves whose loss is closest to it, and choose among those by their style (checks and
   // captures for an aggressive player, even trades for one who trades) and by eval.
   // cands: [{uci, loss (points behind the best move), cpl (centipawns behind, capped), chk, cap, trade}]
-  function botPick(P, cands, phase, rnd = Math.random) {
+  // low: the bot is in time trouble, so it errs like they did with under 10% of their clock (15+ such moves).
+  function botPick(P, cands, phase, rnd = Math.random, low = false) {
     if (!cands.length) return null;
     let pool = (P.loss && P.loss[phase]) || [];
     if (pool.length < 30) pool = [].concat(P.loss.opening, P.loss.middlegame, P.loss.endgame);
+    if (low && P.lossLow && P.lossLow.length >= 15) pool = P.lossLow;
     const target = pool.length ? pool[Math.floor(rnd() * pool.length)] : 0;
     const dist = c => Math.abs(c.loss - target), dmin = Math.min(...cands.map(dist));
     const tol = Math.max(dmin, 1.5, target * 0.35) + 1e-9;

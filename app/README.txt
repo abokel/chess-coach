@@ -76,6 +76,8 @@ USE IT
      games and makes a bot that plays their openings (as often as they played them),
      makes mistakes about as often as they do, and leans to their style. Play it as
      White or Black. You can also make a bot of the player in your open report.
+     Pick a clock at the top of the game (it starts on the bot's usual time control);
+     the bot uses its own time and blunders more when it is short of time, like they do.
 
   6. Analysis: set up any position (play moves, paste a FEN or moves, or place pieces)
      and see Stockfish's best lines. The tree grows as you explore: "+" on a move asks

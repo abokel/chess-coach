@@ -77,6 +77,9 @@ body.ontab-analysis .acct{display:none}
 main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
 .bcol{display:grid;gap:8px}
+.plclkrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 6px 34px;font-weight:600}
+.plclk{font-family:Archivo,ui-monospace,monospace;font-size:22px;font-weight:700;min-width:96px;text-align:right;padding:4px 12px;border-radius:6px;background:var(--panel2);color:var(--mute);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.plclk.on{background:#fff;color:#111;border-color:#999;box-shadow:0 1px 4px rgba(0,0,0,.15)}.plclk.low{color:#d8352a}.plclk.on.low{background:#fde8e6}
 .pbar{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600;padding:0 2px 0 34px}
 .pbar .elo{color:var(--mute);font-weight:400}
 .pbar .acc{font-family:Archivo,sans-serif;font-size:15px;padding:2px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line)}
@@ -925,9 +928,9 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 
 <section id="play" class="playov" hidden aria-label="Play against Stockfish">
   <div class="card trainer playcard">
-    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><label class="small plvl"><input type="checkbox" id="plevon" checked> Eval bar</label><label class="small plvl"><input type="checkbox" id="plrate" checked> Rate moves</label><button class="btn" id="plexit">Close</button></div>
+    <div class="thead"><span class="chip" id="plmode"></span><label class="small plvl">Strength <select id="pllevel"></select></label><label class="small plvl" id="plclockl">Clock <select id="plclock"></select></label><label class="small plvl"><input type="checkbox" id="plevon" checked> Eval bar</label><label class="small plvl"><input type="checkbox" id="plrate" checked> Rate moves</label><button class="btn" id="plexit">Close</button></div>
     <div class="tgrid">
-      <div><div class="pbar" id="plside"></div><div class="bwrap" id="plwrap"><div class="evbar" id="plev"><div class="w" id="plevw"></div><span class="t" id="plevt"></span><span class="b" id="plevb"></span></div><div class="board tboard" id="plboard"></div></div></div>
+      <div><div class="pbar" id="plside"></div><div class="plclkrow" hidden><span id="plclktopn"></span><span class="plclk" id="plclktop" role="timer" aria-label="Opponent's clock"></span></div><div class="bwrap" id="plwrap"><div class="evbar" id="plev"><div class="w" id="plevw"></div><span class="t" id="plevt"></span><span class="b" id="plevb"></span></div><div class="board tboard" id="plboard"></div></div><div class="plclkrow" hidden><span id="plclkbotn">You</span><span class="plclk" id="plclkbot" role="timer" aria-label="Your clock"></span></div></div>
       <div class="tpanel">
         <h2 id="pltitle"></h2>
         <p class="sub" id="plctx"></p>
@@ -4604,7 +4607,8 @@ async function botChoose(fen, legal) {
   }
   const be = Math.max(...cands.map(c => c.e)), bc = Math.max(...cands.map(c => c.cp));
   cands.forEach(c => { c.loss = be - c.e; c.cpl = Math.min(1000, bc - c.cp); });
-  return Profile.botPick(P, cands, Profile.phaseOf(fen));
+  const low = !!PL.clock && plLeft(color) < PL.clock.base * 0.1; // in time trouble it errs like they did
+  return Profile.botPick(P, cands, Profile.phaseOf(fen), Math.random, low);
 }
 async function botEngine() {
   const gen = PL.gen, b = PL.b, fen = b.fen(), P = PL.bot, t0 = performance.now();
@@ -4617,11 +4621,11 @@ async function botEngine() {
   } else u = await botChoose(fen, legal).catch(() => null);
   if (gen !== PL.gen || PL.over) return;
   if (!u) u = lu[Math.floor(Math.random() * lu.length)];
-  const wait = (book ? 300 + Math.random() * 400 : 450 + Math.random() * 900) - (performance.now() - t0);
+  const wait = botThinkMs(book, Profile.phaseOf(fen)) - (performance.now() - t0);
   if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
   if (gen !== PL.gen || PL.over) return;
   const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
-  PL.thinking = false; PL.botNote = note || 'Out of their book: playing like them'; sfxSan(m.san, true);
+  PL.thinking = false; PL.botNote = note || 'Out of their book: playing like them'; plClockMoved(m.color); sfxSan(m.san, true);
   if (plCheck(m)) return;
   renderPlay();
 }
@@ -4636,14 +4640,14 @@ const LEVELS = [
   { n: 'Master', d: 14, rnd: 0, p2: 0 },
   { n: 'Full strength', d: 18, rnd: 0, p2: 0 },
 ];
-const PL = { on: false, gen: 0, lvl: 4, holdLvl: 1, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
+const PL = { on: false, gen: 0, lvl: 4, holdLvl: 1, freeClock: '', botClock: null, clock: null, clockTimer: 0, b: null, saved: false, evOn: true, rateOn: true, an: new Map(), rated: new Map(), pre: new Map() };
 window.ChessCoach.PL = PL; window.ChessCoach.openPlay = o => openPlay(o); window.ChessCoach.SOUNDSETS = SOUNDSETS;
 $('pllevel').innerHTML = LEVELS.map((l, k) => `<option value="${k}">${k + 1}. ${l.n}</option>`).join('');
 const plDepth = d => APP ? d : Math.min(d, 14);
 const plOpp = () => PL.bot ? `${PL.bot.name} bot` : 'Stockfish';
 // o: {fen, me, title, ctx, mode (label), level, goal: {type: 'mate'|'promote'|'draw'|'win', moves, judge, onDone(ok, clean), onLevel(k)}}
 async function openPlay(o) {
-  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && LEVELS[sv.hold]) PL.holdLvl = sv.hold; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
+  if (!PL.saved) { PL.saved = true; const sv = await Store.get('meta', 'play').catch(() => null); if (sv && LEVELS[sv.level]) PL.lvl = sv.level; if (sv && LEVELS[sv.hold]) PL.holdLvl = sv.hold; if (sv && typeof sv.clock === 'string') PL.freeClock = sv.clock; if (sv && typeof sv.botclock === 'string') PL.botClock = sv.botclock; if (sv && sv.bar === false) PL.evOn = false; if (sv && sv.rate === false) PL.rateOn = false; }
   Object.assign(PL, { on: true, gen: PL.gen + 1, o, start: o.fen, b: new Chess(o.fen), me: o.me || o.fen.split(' ')[1], goal: o.goal || null,
     over: null, thinking: false, sel: null, dots: [], arrows: [], hl: [], undos: 0, hints: 0, ev: null, mine: 0, msg: o.msg || '', bot: o.bot || null, botNote: '', barEv: null, barFen: null, an: new Map(), rated: new Map(), pre: new Map() });
   $('plevon').checked = PL.evOn; $('plrate').checked = PL.rateOn;
@@ -4652,7 +4656,9 @@ async function openPlay(o) {
   const hold = !!(o.goal && o.goal.type === 'hold');
   PL.level = hold ? PL.holdLvl : o.goal && !o.goal.judge ? LEVELS.length - 1 : LEVELS[o.level] ? o.level : PL.lvl;
   $('pllevel').value = PL.level; $('pllevel').disabled = (!!o.goal && !hold && !o.goal.judge) || !!o.bot;
+  $('pllevel').parentElement.hidden = !!o.bot; // a practice bot has its own strength
   $('plmode').textContent = o.mode || (o.goal ? 'Endgame drill' : 'Play vs Stockfish');
+  plClockInit(o);
   $('pltitle').textContent = o.title || 'Play it out';
   $('plctx').textContent = o.ctx || `You play ${PL.me === 'w' ? 'White' : 'Black'}. Pick a strength, then make your move.`;
   $('play').hidden = false; document.body.style.overflow = 'hidden';
@@ -4660,7 +4666,92 @@ async function openPlay(o) {
   renderPlay();
   if (PL.b.turn() !== PL.me) plEngine();
 }
+// ---------- play mode clock ----------
+// Free games and practice bot games can have a clock (#plclock: none, or 1 to 30 minutes with or without an
+// increment; not for goals). White's first move costs no time; then the mover's clock runs and the increment
+// is added after each move. At 0 that side loses, or it is a draw when the other side has only a king, or a
+// king and one bishop or knight. Take-backs are off with a clock. A bot game starts with the bot's usual time
+// control (persona.tc) unless one was picked for bots before (meta/play botclock); free games use meta/play
+// clock. The choice can change until your first move. Clock times go into the PGN ([%clk]) for the review.
+const CLOCKS = [['', 'No clock'], ['60+0', '1 min'], ['180+0', '3 min'], ['180+2', '3 | 2'], ['300+0', '5 min'], ['300+3', '5 | 3'], ['600+0', '10 min'], ['600+5', '10 | 5'], ['900+10', '15 | 10'], ['1800+0', '30 min']];
+const tcName = tc => { const m = /^(\d+)\+(\d+)$/.exec(tc); return !m ? tc : +m[2] ? `${+m[1] / 60} | ${m[2]}` : `${+m[1] / 60} min`; };
+function plClockOptions(extra) {
+  const list = CLOCKS.slice();
+  if (extra && !list.some(x => x[0] === extra) && /^\d+\+\d+$/.test(extra)) list.push([extra, tcName(extra)]);
+  $('plclock').innerHTML = list.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+}
+function plClockInit(o) {
+  const bt = o.bot && o.bot.tc && /^\d+\+\d+$/.test(o.bot.tc) ? o.bot.tc : null;
+  plClockOptions(bt);
+  $('plclockl').hidden = !!o.goal;
+  const tc = o.goal ? '' : o.bot ? (PL.botClock != null ? PL.botClock : bt || '600+0') : PL.freeClock;
+  $('plclock').value = tc; if ($('plclock').value !== tc) $('plclock').value = '';
+  plClockSet($('plclock').value);
+}
+function plClockSet(tc) {
+  clearInterval(PL.clockTimer);
+  const m = /^(\d+)\+(\d+)$/.exec(tc || '');
+  PL.clock = m ? { tc, base: +m[1] * 1000, inc: +m[2] * 1000, t: { w: +m[1] * 1000, b: +m[1] * 1000 }, run: null, since: 0, log: [] } : null;
+  if (PL.clock) { const gen = PL.gen; PL.clockTimer = setInterval(() => { if (PL.gen !== gen || !PL.on) return clearInterval(PL.clockTimer); plClockTick(); }, 100); }
+}
+const plLeft = c => { const C = PL.clock; return C ? Math.max(0, C.t[c] - (C.run === c ? performance.now() - C.since : 0)) : null; };
+// after a move by colour c: charge its time, add the increment, start the other clock
+function plClockMoved(c) {
+  const C = PL.clock; if (!C || PL.over) return;
+  const now = performance.now();
+  if (C.run === c) C.t[c] = Math.max(0, C.t[c] - (now - C.since)) + C.inc;
+  C.log[PL.b.history().length - 1] = C.t[c];
+  C.run = c === 'w' ? 'b' : 'w'; C.since = now;
+}
+function plClockStop() { const C = PL.clock; if (C && C.run) { C.t[C.run] = plLeft(C.run); C.run = null; } }
+function plClockTick() {
+  const C = PL.clock; if (!C) return;
+  if (C.run && !PL.over && plLeft(C.run) <= 0) return plFlag(C.run);
+  plClockPaint();
+}
+function plFlag(c) {
+  const C = PL.clock; C.t[c] = 0; C.run = null;
+  const other = c === 'w' ? 'b' : 'w', pcs = PL.b.board().flat().filter(p => p && p.color === other && p.type !== 'k');
+  const cant = !pcs.length || (pcs.length === 1 && 'nb'.includes(pcs[0].type));
+  const who = c === PL.me ? 'You' : plOpp();
+  if (cant) plEnd(`${who} ran out of time, but ${c === PL.me ? plOpp() : 'you'} can't checkmate. Draw.`, null);
+  else plEnd(c === PL.me ? 'You ran out of time.' : `${plOpp()} ran out of time. You win!`, c !== PL.me);
+}
+const fmtClock = ms => { const s = ms / 1000; if (s < 20) return '0:' + s.toFixed(1).padStart(4, '0'); const t = Math.ceil(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const clkStr = ms => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+function plClockPaint() {
+  const C = PL.clock;
+  document.querySelectorAll('#play .plclkrow').forEach(r => (r.hidden = !C));
+  $('plclock').disabled = PL.mine > 0 && !PL.over;
+  if (!C) return;
+  const opp = PL.me === 'w' ? 'b' : 'w';
+  $('plclktopn').textContent = plOpp();
+  [['plclktop', opp], ['plclkbot', PL.me]].forEach(([id, c]) => {
+    const el = $(id), left = plLeft(c);
+    el.textContent = fmtClock(left); el.classList.toggle('on', C.run === c); el.classList.toggle('low', left < 20000);
+  });
+}
+$('plclock').addEventListener('change', e => {
+  const v = e.target.value;
+  if (PL.bot) PL.botClock = v; else PL.freeClock = v;
+  plSave();
+  if (PL.over) return plRestart();
+  plClockSet(v); renderPlay();
+});
+// How long the bot takes: book moves quickly; otherwise its share of the time left (more in the middlegame),
+// varied, never more than a fifth of what is left. Without a clock, 0.3 to 1.4 seconds.
+function botThinkMs(book, phase) {
+  const C = PL.clock;
+  if (!C) return book ? 300 + Math.random() * 400 : 450 + Math.random() * 900;
+  const left = plLeft(PL.b.turn()), n = PL.b.history().length;
+  if (book) return Math.min(left * 0.02, 400 + Math.random() * 1200);
+  const t = (left / Math.max(15, 40 - n / 2) + C.inc * 0.8) * (0.4 + Math.random() * 1.2) * (phase === 'middlegame' ? 1.25 : 1);
+  return Math.max(200, Math.min(t, left * 0.2));
+}
+Object.assign(window.ChessCoach, { plLeft, plClockSet });
+
 function closePlay() {
+  clearInterval(PL.clockTimer);
   PL.on = false; PL.gen++; $('play').hidden = true; document.body.style.overflow = '';
 }
 function plRestart() { const o = PL.o; closePlay(); openPlay(o); }
@@ -4686,12 +4777,13 @@ function renderPlay() {
   const g = PL.goal;
   $('plside').innerHTML = `<span>${PL.over ? 'Game over' : PL.thinking ? `${esc(plOpp())} is thinking…` : turn === PL.me ? 'Your move' : `${esc(plOpp())} to move`}</span><span class="small">${PL.bot ? esc(PL.botNote || 'Practice bot') : g ? `${g.moves - PL.mine} move${g.moves - PL.mine === 1 ? '' : 's'} left` + (g.judge ? ' · ' + LEVELS[PL.level].n : '') : LEVELS[PL.level].n}</span>`;
   $('plmoves').innerHTML = plMovesHtml();
+  plClockPaint();
   $('plfb').innerHTML = PL.msg;
   const bt = (v, t, go, dis) => `<button class="btn${go ? ' go' : ''}" data-pl="${v}" ${dis ? 'disabled' : ''}>${t}</button>`;
   const n = b.history().length;
   $('plbtns').innerHTML = PL.over
     ? bt('again', 'Play again', true) + (n ? bt('analyze', 'Analyze this game') : '') + bt('close', 'Close')
-    : bt('hint', 'Hint', false, PL.thinking || turn !== PL.me) + bt('undo', 'Take back', false, PL.thinking || !PL.mine) + bt('again', 'Restart') + bt('resign', g ? 'Give up' : 'Resign');
+    : bt('hint', 'Hint', false, PL.thinking || turn !== PL.me) + bt('undo', 'Take back', false, PL.thinking || !PL.mine || !!PL.clock) + bt('again', 'Restart') + bt('resign', g ? 'Give up' : 'Resign');
 }
 // The eval bar's own search of the current position, on the last engine so it doesn't hold up
 // Stockfish's reply (with one engine it simply queues behind it). Stale answers are dropped.
@@ -4811,6 +4903,7 @@ async function plRate(i) {
   show(r, false);
 }
 function plEnd(text, ok) {
+  plClockStop();
   PL.over = { text, ok }; PL.thinking = false;
   const gen = PL.gen; setTimeout(() => { if (PL.gen === gen) sfx('end'); }, 300);
   PL.msg = `<span class="${ok === false ? 'no' : ok ? 'ok' : ''}">${esc(text)}</span>` + (PL.goal && ok && (PL.undos || PL.hints) ? `<br><span class="sub">Solved with help (${PL.undos + PL.hints} hint${PL.undos + PL.hints === 1 ? '' : 's'} or take-back${PL.undos + PL.hints === 1 ? '' : 's'}). Try it again without any to master it.</span>` : '');
@@ -4833,6 +4926,7 @@ function plMove(from, to) {
   const b = PL.b; let m;
   try { m = b.move({ from, to, promotion: 'q' }); } catch { renderPlay(); return; }
   PL.mine++; PL.arrows = []; PL.hl = []; PL.msg = '';
+  plClockMoved(m.color);
   sfxSan(m.san);
   if (PL.rateOn) plRate(b.history().length - 1);
   if (plCheck(m)) return;
@@ -4876,18 +4970,19 @@ async function plEngine(myMove) {
   if (wait > 0) await new Promise(ok => setTimeout(ok, wait));
   if (gen !== PL.gen || PL.over) return;
   const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' });
-  PL.thinking = false; sfxSan(m.san, true);
+  PL.thinking = false; plClockMoved(m.color); sfxSan(m.san, true);
   if (plCheck(m)) return;
   renderPlay();
 }
 function plPgn() {
   const b = new Chess(PL.start);
-  for (const san of PL.b.history()) b.move(san);
+  PL.b.history().forEach((san, i) => { b.move(san); const t = PL.clock && PL.clock.log[i]; if (t != null) b.setComment(`[%clk ${clkStr(t)}]`); });
   const me = 'You', sf = PL.bot ? plOpp() : 'Stockfish (' + LEVELS[PL.level].n + ')';
   b.setHeader('Event', PL.goal && PL.goal.type === 'hold' ? 'Saving a lost position' : PL.o.mode || (PL.goal ? 'Endgame drill' : 'Practice game'));
   b.setHeader('White', PL.me === 'w' ? me : sf); b.setHeader('Black', PL.me === 'b' ? me : sf);
   b.setHeader('Date', Core.etDate(Date.now()).replace(/-/g, '.'));
   if (PL.start !== new Chess().fen()) { b.setHeader('SetUp', '1'); b.setHeader('FEN', PL.start); }
+  if (PL.clock) b.setHeader('TimeControl', PL.clock.tc.replace(/\+0$/, ''));
   return b.pgn();
 }
 $('plboard').addEventListener('click', e => {
@@ -4926,7 +5021,7 @@ $('plbtns').addEventListener('click', async e => {
     await showTab('review'); analyze(); window.scrollTo(0, 0);
   }
 });
-const plSave = () => Store.put('meta', 'play', { level: PL.lvl, hold: PL.holdLvl, bar: PL.evOn, rate: PL.rateOn }).catch(() => {});
+const plSave = () => Store.put('meta', 'play', { level: PL.lvl, hold: PL.holdLvl, bar: PL.evOn, rate: PL.rateOn, clock: PL.freeClock, botclock: PL.botClock }).catch(() => {});
 $('pllevel').addEventListener('change', e => {
   PL.level = +e.target.value;
   if (PL.goal && PL.goal.onLevel) { PL.o.level = PL.level; PL.goal.onLevel(PL.level); } // a play-out keeps its own strength
