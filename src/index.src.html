@@ -2490,7 +2490,7 @@ function renderWhy(sums, s) {
     const ph = Object.entries(r.phases).filter(([, v]) => v).map(([k, v]) => `${v} in the ${k}`).join(', ');
     h += `<div class="card whyr"><div class="phead"><h2>${esc(r.t)} <span class="small">${r.n} loss${r.n === 1 ? '' : 'es'}</span></h2>${m && (TRAIN.pool[m.k] || []).length ? `<button class="btn primary" data-mod="${m.k}">Drill: ${esc(m.n)}</button>` : ''}</div>
       <p>${esc(r.d)}</p>${ph || r.low ? `<p class="small">${ph ? esc(ph) + '. ' : ''}${r.low ? `${r.low} with under 10% of your clock left.` : ''}</p>` : ''}
-      <div class="whyg">${r.games.slice(0, lim).map(g => `<div><span class="small">${esc(g.date || '')} vs ${esc(g.opp || '?')}</span><b>${g.san ? esc(g.num + g.san) : r.kind === 'time' ? 'Out of time' : 'No single move'}</b>${g.low ? ' <span class="tag s-bad">low clock</span>' : ''}<span class="row">${g.i != null ? `<button class="btn" data-g="${esc(g.id)}" data-p="${g.i + 1}">See it</button>` : ''}<button class="btn" data-exg="${esc(g.id)}">Explain</button></span></div>`).join('')}</div>
+      <div class="whyg">${r.games.slice(0, lim).map(g => `<div><span class="small">${esc(g.date || '')} vs ${esc(g.opp || '?')}</span><b>${g.san ? esc(g.num + g.san) : r.kind === 'time' ? 'Out of time' : 'No single move'}</b>${g.low ? ' <span class="tag s-bad">low clock</span>' : ''}<span class="row">${g.i != null ? `<button class="btn" data-g="${esc(g.id)}" data-p="${g.i + 1}">See it</button>` : ''}<button class="btn" data-exg="${esc(g.id)}">Explain</button>${g.i != null && r.kind !== 'time' ? `<button class="btn" data-whyplay="${esc(g.id)}" data-p="${g.i}" title="Play on from just before this move against Stockfish">Replay it</button>` : ''}</span></div>`).join('')}</div>
       ${r.games.length > lim ? `<div class="row"><button class="btn" data-plan="more" data-pk="${r.kind}">Show more (${r.games.length - lim})</button></div>` : ''}</div>`;
   }
   $('whyout').innerHTML = h;
@@ -5854,6 +5854,7 @@ $('tab-report').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled) return;
   if (t.dataset.guess) return guessFromReport(t.dataset.guess);
   if (t.dataset.exg) { openInReview(t.dataset.exg, 0); return openExplain(); }
+  if (t.dataset.whyplay) { const G = R.games.get(t.dataset.whyplay), i = +t.dataset.p; if (G && G.game.fens[i]) return openPlay({ fen: G.game.fens[i], me: G.sum.color, title: `Replay it: vs ${G.sum.opp || '?'}`, ctx: `In the game you played ${moveNo(G.game.fens[i])}${G.game.moves[i].san} here and the game turned. Find a better move and play it out against Stockfish.` }); return; }
   if (t.dataset.plan) return planGo(t.dataset.plan, t.dataset.pk);
   if (t.dataset.g) return openInReview(t.dataset.g, t.dataset.p ? +t.dataset.p : 0, !!t.dataset.p);
   if (t.dataset.gp) return openInReview(t.dataset.gp, +t.dataset.p, false);

@@ -53,6 +53,12 @@ async def run(url):
         await pg.locator(f'#whyout [data-g="{ex["id"]}"][data-p="{ex["i"] + 1}"]').first.click(); await pg.wait_for_timeout(500)
         check(await pg.is_visible("#tab-review") and await pg.evaluate("ChessCoach.S.view && ChessCoach.S.view.i") == ex["i"], "See it opens the turning move in the review, with the better move")
         await pg.click("#t-report"); await pg.click('[data-rt="why"]'); await pg.wait_for_timeout(200)
+        rp = pg.locator("#whyout [data-whyplay]").first
+        rid, ri = await rp.get_attribute("data-whyplay"), int(await rp.get_attribute("data-p"))
+        await rp.click(); await pg.wait_for_timeout(500)
+        want = await pg.evaluate("([id, i]) => ChessCoach.R.games.get(id).game.fens[i]", [rid, ri])
+        check(await pg.evaluate("ChessCoach.PL.on") and (await pg.evaluate("ChessCoach.PL.b.fen()")).split(" ")[:4] == want.split(" ")[:4], "Replay it starts a game against Stockfish just before the losing move")
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
         await pg.locator("#whyout [data-exg]").first.click()
         await pg.wait_for_function("!document.getElementById('exov').hidden", timeout=10000)
         check(await pg.locator(".exm").count() >= 1 or "no mistakes" in await pg.inner_text("#exout"), "Explain opens the write-up of that game")
