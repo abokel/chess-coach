@@ -34,6 +34,7 @@ USE IT
      "Explain this game" writes up the whole game: where it turned, why each big
      mistake lost, what you should have played, and how to beat that opponent
      (scout them for which opening to play next time).
+     It can also download the game as an annotated PGN.
      While the program is open it checks for new games every 5 minutes and reviews
      them in the background; a notice pops up with "Open review" (turn it off with
      "Review new games automatically" under your game list).
@@ -43,6 +44,9 @@ USE IT
      conversion, the clock and your habits. "Best moves" lists every brilliant and great
      move you played; click one to open that game at that move. The Overview also shows
      your progress month by month (or week by week) and how you do against people vs bots.
+     "Why you lose" groups your losses by the move that lost them (a hanging piece, a
+     fork, a missed win, the clock...) with examples, and builds a plan for the week.
+     Each game in the Games tab has an Explain button.
      Games against chess.com bots aren't shared by chess.com, so download them as a .pgn
      (Share, PGN, Download) and use "Add games from a .pgn file". The Opponents filter at
      the top shows people only, bots only, or everyone.

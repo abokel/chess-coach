@@ -477,7 +477,7 @@ const Core = (() => {
   }
 
   const configure = o => { if (o.cut) CUT = { ...CUT, ...o.cut }; if (o.accRate) ACC_RATE = o.accRate; };
-  return { VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, gameScore, ratingFrom, typicalScore, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
+  return { chessClass: () => Chess, VAL, CUT, CLASSES, configure, setChess, setBook, inBook, openingOf, ep, winPct, epFor, fmtEval, linesOf, gameScore, ratingFrom, typicalScore, gameRating, phaseOf, AREAS, AREA_NAME, areasOf, areaRating, areaRatings, TZ, etParts, etDate, etDay, dayStr, moveAccuracy,
     isSafe, unsafePieces, pointLossClass, classifyGame, gameAccuracy, parseInfo, toWhite, motifOf, subj };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

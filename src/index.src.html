@@ -36,7 +36,9 @@ header p{margin:0;color:#c9d8b8;font-size:15px}
 .tabs button[aria-selected=true]{color:#fff;border-bottom-color:#9ad05f}
 @media(max-width:480px){.tabs .in{gap:0}.tabs button{padding:12px 10px}}
 .tabs .lookbtn{margin-left:auto;font-weight:500;color:#c9d8b8}.tabs .lookbtn:hover{color:#fff}.tabs .bkbtn{margin-left:0}
-.bkcard{max-width:640px;margin:0 auto}.excard{max-width:980px;margin:0 auto}.excard h3{margin:18px 0 8px;font-size:17px}.excard p{line-height:1.55;margin:6px 0}
+.bkcard{max-width:640px;margin:0 auto}
+.whyg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:10px}.whyg>div{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}.whyg .row{margin-top:4px;gap:6px}.whyg .btn{min-height:36px}
+.planl{display:grid;gap:8px}.planl>div{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2)}.planl>div .small{grid-column:1}.planl>div .btn{grid-row:1/3;grid-column:2}.planl>div.done b{text-decoration:line-through;color:var(--mute)}.planl input{width:18px;height:18px;vertical-align:-3px}.excard{max-width:980px;margin:0 auto}.excard h3{margin:18px 0 8px;font-size:17px}.excard p{line-height:1.55;margin:6px 0}
 .exm{display:grid;grid-template-columns:180px 1fr;gap:14px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:var(--panel2)}.exm .board.mini{width:180px}.exm h4{margin:0 0 4px;font-size:16px}.exm .ln{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--mute)}
 .extips{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.extips div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}.extips b{display:block;margin-bottom:4px}
 .extab{border-collapse:collapse;margin-top:8px}.extab th,.extab td{padding:4px 10px;text-align:left;border-bottom:1px solid var(--line)}
@@ -802,6 +804,12 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
         <div class="card"><div class="phead"><h2>The numbers</h2><span class="small">per 10 moves, in level positions</span></div><div id="stnums"></div></div>
         <div class="card"><div class="phead"><h2>King safety</h2><span class="small">castling and early queen moves</span></div><div id="stking"></div></div>
       </div>
+    </div>
+
+    <div class="rpanel" id="rp-why" hidden>
+      <div class="shero" id="whyh"></div>
+      <div class="card" id="plancard"><div class="phead"><h2>Your plan this week</h2><span class="small" id="planwk"></span></div><div id="planout"></div></div>
+      <div id="whyout"></div>
     </div>
 
     <div class="rpanel" id="rp-highlights" hidden>
@@ -2414,11 +2422,12 @@ const ICON = {
   highlights: STROKE('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>'),
   threat: STROKE('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
   defence: STROKE('<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 7.5v9"/>'),
+  why: STROKE('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>'),
 };
 const SKILL_ICON = { opening: ICON.openings, tactics: ICON.tactics, endgame: ICON.endgames, conversion: ICON.conversion, resource: ICON.resource, clock: ICON.clock };
 const SKILL_TAB = { opening: 'openings', tactics: 'tactics', endgame: 'endgames', conversion: 'conversion', resource: 'conversion', clock: 'clock' };
 const SKILL_ORDER = ['opening', 'tactics', 'endgame', 'conversion', 'resource', 'clock'];
-const RTABS = [['overview', 'Overview'], ['highlights', 'Best moves'], ['openings', 'Openings'], ['tactics', 'Tactics'], ['endgames', 'Endgames'], ['conversion', 'Conversion'], ['clock', 'Clock'], ['habits', 'Habits'], ['style', 'Style'], ['games', 'Games']];
+const RTABS = [['overview', 'Overview'], ['why', 'Why you lose'], ['highlights', 'Best moves'], ['openings', 'Openings'], ['tactics', 'Tactics'], ['endgames', 'Endgames'], ['conversion', 'Conversion'], ['clock', 'Clock'], ['habits', 'Habits'], ['style', 'Style'], ['games', 'Games']];
 const TONE = v => (v == null ? '' : v >= 70 ? 'good' : v >= 50 ? 'mid' : 'bad');
 const TONE_C = { good: '#5d9a2f', mid: '#e0a526', bad: '#d8352a', '': '#9a968e' };
 const LABEL = v => (v == null ? 'Not enough data' : v >= 80 ? 'Strength' : v >= 70 ? 'Solid' : v >= 50 ? 'Room to grow' : 'Focus area');
@@ -2462,8 +2471,67 @@ function renderReport() {
     [P.level ?? '–', 'you typically play like'], [P.target ?? '–', P.target ? 'your target rating' : 'target needs 10 games']]
     .map(([v, t], k) => k >= 4 ? `<div><b>${v}</b><span>${t}${k === 5 && P.target ? ' · <button class="lm" data-rt="style">why?</button>' : ''}</span></div>` : `<div><b>${v}</b><span>${t}</span></div>`).join('');
   renderSession(); renderTabs();
-  renderOverview(s); renderHighlights(); renderOpenings(s); renderTactics(s); renderEndgames(s); renderConversion(s); renderClock(s); renderHabits(s); renderStyle(s);
+  renderOverview(s); renderHighlights(); renderOpenings(s); renderTactics(s); renderEndgames(s); renderConversion(s); renderClock(s); renderHabits(s); renderStyle(s); renderWhy(sums, s);
   renderReportGames(); renderPlayouts();
+}
+
+// ---- why you lose: each loss's turning point grouped by reason (Profile.lossReasons), and a weekly plan
+const WHY = { open: null, lim: {} };
+function renderWhy(sums, s) {
+  const L = Profile.lossReasons(sums);
+  R.why = L;
+  if (!L.n) { $('whyh').innerHTML = `<p>${L.losses ? 'Build the report again to see why you lose (the reasons are worked out while games are analyzed).' : 'No losses in these games. Nothing to explain!'}</p>`; $('whyout').innerHTML = ''; renderPlan(L, s); return; }
+  const top = L.reasons[0], pc = x => Math.round(x * 100) + '%';
+  $('whyh').innerHTML = `<h2>Why you lose</h2><p>Of your ${L.n} losses, <b>${pc(top.share)}</b> turned on one thing: <b>${esc(top.t.toLowerCase())}</b>.${L.tactic ? ` ${L.tactic} of ${L.n} (${pc(L.tactic / L.n)}) were lost to a tactic or a loose piece, which is the quickest thing to fix.` : ''}${L.low ? ` ${L.low} turned on a move made with under 10% of your clock left.` : ''}</p>`;
+  const MOD = k => MODS.find(m => m.k === k);
+  let h = `<div class="card"><h2>What your losses turned on</h2>${L.reasons.map(r => hbar(esc(r.t), [[r.share, r.kind === top.kind ? '#d8352a' : 'var(--acc2)', `${r.n} losses`]], `${r.n} · ${pc(r.share)}`)).join('')}<p class="note">Each loss counts once, by the move after which you never got back to an even game (or how it ended when there was no such move).</p></div>`;
+  for (const r of L.reasons) {
+    const lim = WHY.lim[r.kind] || 6, m = r.mod && MOD(r.mod);
+    const ph = Object.entries(r.phases).filter(([, v]) => v).map(([k, v]) => `${v} in the ${k}`).join(', ');
+    h += `<div class="card whyr"><div class="phead"><h2>${esc(r.t)} <span class="small">${r.n} loss${r.n === 1 ? '' : 'es'}</span></h2>${m && (TRAIN.pool[m.k] || []).length ? `<button class="btn primary" data-mod="${m.k}">Drill: ${esc(m.n)}</button>` : ''}</div>
+      <p>${esc(r.d)}</p>${ph || r.low ? `<p class="small">${ph ? esc(ph) + '. ' : ''}${r.low ? `${r.low} with under 10% of your clock left.` : ''}</p>` : ''}
+      <div class="whyg">${r.games.slice(0, lim).map(g => `<div><span class="small">${esc(g.date || '')} vs ${esc(g.opp || '?')}</span><b>${g.san ? esc(g.num + g.san) : r.kind === 'time' ? 'Out of time' : 'No single move'}</b>${g.low ? ' <span class="tag s-bad">low clock</span>' : ''}<span class="row">${g.i != null ? `<button class="btn" data-g="${esc(g.id)}" data-p="${g.i + 1}">See it</button>` : ''}<button class="btn" data-exg="${esc(g.id)}">Explain</button></span></div>`).join('')}</div>
+      ${r.games.length > lim ? `<div class="row"><button class="btn" data-plan="more" data-pk="${r.kind}">Show more (${r.games.length - lim})</button></div>` : ''}</div>`;
+  }
+  $('whyout').innerHTML = h;
+  renderPlan(L, s);
+}
+// the weekly plan: a few concrete tasks from the biggest reasons and weakest skills; ticked items are saved per
+// week (Eastern Time, weeks start on Monday) in meta/plan
+const PLAN = { week: '', done: {}, loaded: false };
+function weekKey() { const d = Core.etDay(Date.now()), wd = Core.etParts(Date.now()).wd; return Core.dayStr(d - ((wd + 6) % 7)); }
+function planItems(L, s) {
+  const out = [], seen = new Set(), add = (k, t, d, act) => { if (!seen.has(k)) { seen.add(k); out.push({ k, t, d, act }); } };
+  const MOD = k => MODS.find(m => m.k === k);
+  for (const r of (L.reasons || []).slice(0, 3)) {
+    if (r.mod && (TRAIN.pool[r.mod] || []).length) add('mod:' + r.mod, `${MOD(r.mod).n}: 3 sessions`, `Because ${Math.round(r.share * 100)}% of your losses: ${r.t.toLowerCase()}.`, 'mod:' + r.mod);
+    if (r.kind === 'opening') add('learn', 'Drill your opening lines 4 times', 'You came out of the opening lost in some games. Do the lines due in the Learn tab.', 'learn');
+    if (r.kind === 'time') add('time', 'Play 3 games with a 10 | 5 clock against a practice bot', 'You lost on time in playable positions. Practise moving at a steady pace.', 'bots');
+    if (r.kind === 'slip') add('endgames', 'Two endgame drills', 'Small errors added up: endgame technique turns those games around.', 'learn');
+  }
+  const sk = s && s.skills || {};
+  if (sk.tactics && sk.tactics.score != null && sk.tactics.score < 60) add('rush', 'Two puzzle rush runs', 'Your tactics score is ' + Math.round(sk.tactics.score) + '. Rush builds pattern speed.', 'rush');
+  if ((TRAIN.pool.review || []).length) add('mod:review', 'Clear the positions due for retry', 'Spaced repetition only works if you come back to them.', 'mod:review');
+  add('review', 'Explain your next loss', 'Open it in the review and press Explain this game, then play the better moves on the board.', null);
+  return out.slice(0, 5);
+}
+async function renderPlan(L, s) {
+  if (!PLAN.loaded) { PLAN.loaded = true; const v = await Store.get('meta', 'plan').catch(() => null); if (v) Object.assign(PLAN, v); }
+  const wk = weekKey(); if (PLAN.week !== wk) { PLAN.week = wk; PLAN.done = {}; }
+  const items = planItems(L, s);
+  $('planwk').textContent = 'Week of ' + wk;
+  $('planout').innerHTML = `<div class="planl">${items.map(x => `<div class="${PLAN.done[x.k] ? 'done' : ''}"><label><input type="checkbox" data-plank="${esc(x.k)}" ${PLAN.done[x.k] ? 'checked' : ''}> <b>${esc(x.t)}</b></label><span class="small">${esc(x.d)}</span>${x.act ? `<button class="btn" data-plan="${esc(x.act)}">Start</button>` : ''}</div>`).join('')}</div><p class="note">${items.filter(x => PLAN.done[x.k]).length} of ${items.length} done this week. The plan follows your report: rebuild it to update.</p>`;
+}
+$('planout').addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.plank; if (!k) return;
+  PLAN.done[k] = e.target.checked; Store.put('meta', 'plan', { week: PLAN.week, done: PLAN.done });
+  renderPlan(R.why || {}, R.s);
+});
+function planGo(act, k) {
+  if (act === 'more') { WHY.lim[k] = (WHY.lim[k] || 6) + 12; return renderWhy([...R.games.values()].map(g => g.sum).filter(Boolean), R.s); }
+  if (act.startsWith('mod:')) return startTraining(act.slice(4));
+  if (act === 'rush') return openRush();
+  if (act === 'learn' || act === 'bots') { showTab('learn'); const el = act === 'bots' ? $('botcard') : $('tab-learn'); el && el.scrollIntoView({ block: 'start' }); }
 }
 function renderTabs() {
   if (!R.tab) R.tab = 'overview';
@@ -3355,6 +3423,19 @@ function threatIntro(A, G, e) {
   $('tctx').innerHTML = (e ? `<b>Retry</b> (missed ${e.misses} time${e.misses === 1 ? '' : 's'} before). ` : '')
     + `From your game against <b>${esc(G.opp || '?')}</b>${G.date ? ' on ' + esc(G.date) : ''}. ${esc(t.played)} was ${aOrAn(CL[pz.cls].n.toLowerCase())} that cost ${pz.loss.toFixed(0)}% win chance. Move your opponent's pieces and find how they punish it.`;
 }
+// For a position from one of your report games: what your move in the game did wrong (Profile.whyOf)
+function gameWhy(A) {
+  if (A.th || flStep(A)) return '';
+  if (A.gwhy == null) {
+    A.gwhy = '';
+    const pz = A.pz, G = pz && pz.gid && R.games.get(pz.gid);
+    if (G && G.sum && G.game.moves[pz.i] && G.game.fens[pz.i] === A.fen) {
+      try { const W = Profile.whyOf(G.game, G.pos, pz.i, G.sum.color, Chess); if (W) A.gwhy = `<br><span class="sub gwhy"><b>In your game you played ${esc(moveNo(G.game.fens[pz.i]) + G.game.moves[pz.i].san)}.</b> ${esc(W.why)}</span>`; } catch { /* leave it out */ }
+    }
+  }
+  return A.gwhy;
+}
+const moveNo = fen => { const f = fen.split(' '); return f[5] + (f[1] === 'w' ? '.' : '...'); };
 function threatWhy(A) {
   const t = A.th;
   return `<br><span class="thwhy" style="font-weight:600">That's why ${esc(t.played)} was ${aOrAn(CL[A.pz.cls].n.toLowerCase())}.${t.better ? ` Better was ${esc(t.better)}.` : ''}</span>`;
@@ -3524,6 +3605,7 @@ async function tryMove(from, to) {
       : `<span class="ok">Good defence:</span> ${esc(m.san)} holds on too. The engine's first choice was ${esc(bestSan)} (green arrow).`) : top
       ? `<span class="ok">Correct!</span> ${esc(m.san)} is the engine's top move${A.tries ? ` (on try ${A.tries + 1})` : ''}.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}`
       : `<span class="ok">Good move.</span> ${esc(m.san)} keeps your advantage too. The engine's first choice was ${esc(bestSan)} (green arrow).`;
+    if (!A.th) $('tfb').innerHTML += gameWhy(A);
   } else {
     A.tries++; setTimeout(() => sfx('wrong'), 150);
     const why = J && (J.pm && !J.bm ? `allows mate in ${J.pm}` : J.pm ? `gets mated faster (mate in ${J.pm} instead of ${J.bm})`
@@ -3571,7 +3653,7 @@ $('tbtns').addEventListener('click', e => {
     A.cur = A.fen; A.hl = (A.hl0 || []).slice(); A.sel = null; A.dots = []; A.arrows = [{ uci: A.P.best.uci, color: GREEN }];
     const bm = pvSan(A.fen, [A.P.best.uci], 1)[0], line = lineText(A.fen, A.P.best.pv, 8);
     if (A.th) $('tfb').innerHTML = threatShown(A, bm ? bm.san : A.P.best.uci, line);
-    else $('tfb').innerHTML = `The ${A.def ? 'toughest defence' : 'best move'} was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}<br><span class="sub">It comes back in a later session.</span>`;
+    else $('tfb').innerHTML = `The ${A.def ? 'toughest defence' : 'best move'} was <b>${esc(bm ? bm.san : A.P.best.uci)}</b>.${line ? `<br><span class="sub">The line: ${esc(line)}</span>` : ''}${gameWhy(A)}<br><span class="sub">It comes back in a later session.</span>`;
     renderTBoard(); renderTButtons();
   } else if (k === 'play') {
     const fen = A.cur || A.fen, me = A.view || A.color, over = new Chess(fen).isGameOver();
@@ -4211,7 +4293,7 @@ function renderReportGames() {
   const all = [...R.games.values()].map(g => g.sum).filter(Boolean).sort((a, b) => (a.date < b.date ? 1 : -1));
   const list = q ? all.filter(g => [g.opp, g.opening, g.result, g.date, g.tc].join(' ').toLowerCase().includes(q)) : all;
   const shown = list.slice(0, 100);
-  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n"${g.ar ? ` title="${Core.AREAS.map(k => `${Core.AREA_NAME[k]}: ${g.ar[k] ?? '–'}`).join(' · ')}"` : ''}>${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button> <button class="btn" data-guess="${esc(g.id)}" style="min-height:36px" title="Replay this game and guess your moves">Guess</button></td></tr>`).join('');
+  $('rgames').innerHTML = `<tr><th>Date</th><th>Opponent</th><th>Result</th><th>Acc.</th><th title="Estimated rating for how you played that game">Rating</th><th title="Brilliant and great moves">!! / !</th><th></th></tr>` + shown.map(g => `<tr><td class="n">${esc(g.date)}</td><td>${g.color === 'w' ? '○' : '●'} ${esc(g.opp)}${g.oppElo ? ` <span class="small">(${esc(g.oppElo)})</span>` : ''}<br><span class="small">${esc(g.opening)}</span></td><td class="res-${g.result || 'draw'}">${g.result || '–'}</td><td class="n">${pct(g.acc)}${g.ccAcc != null ? `<br><span class="small">cc ${g.ccAcc.toFixed(1)}</span>` : ''}</td><td class="n"${g.ar ? ` title="${Core.AREAS.map(k => `${Core.AREA_NAME[k]}: ${g.ar[k] ?? '–'}`).join(' · ')}"` : ''}>${g.gr ?? '–'}${g.ogr != null ? `<br><span class="small" title="Your opponent's game rating">vs ${g.ogr}</span>` : ''}</td><td class="n">${(() => { const b = g.moves.filter(m => m.cls === 'brilliant').length, gr = g.moves.filter(m => m.cls === 'great').length; return b || gr ? `<span style="color:${CL.brilliant.c};font-weight:700">${b}</span> / <span style="color:${CL.great.c};font-weight:700">${gr}</span>` : '<span class="small">–</span>'; })()}</td><td><button class="btn" data-g="${esc(g.id)}" style="min-height:36px">Review</button> <button class="btn" data-guess="${esc(g.id)}" style="min-height:36px" title="Replay this game and guess your moves">Guess</button> <button class="btn" data-exg="${esc(g.id)}" style="min-height:36px" title="A write-up of this game: why it went wrong and what to play instead">Explain</button></td></tr>`).join('');
   $('rgnote').textContent = list.length > 100 ? `Showing 100 of ${list.length}. Filter to find others.` : '';
 }
 function drawTrend() {
@@ -4473,7 +4555,7 @@ async function openExplain() {
 }
 function renderExplain() {
   const E = EX.E, c = EX.c, g = S.game, opp = EX.opp || 'your opponent', pc = v => v == null ? '–' : Math.round(v) + '%';
-  let h = `<p>${E.story.map(esc).join(' ')}</p>`;
+  let h = `<div class="row exdl"><button class="btn" data-expgn="dl">⬇ Download annotated PGN</button><button class="btn" data-expgn="copy">Copy annotated PGN</button><span class="small" id="expgnst"></span></div><p>${E.story.map(esc).join(' ')}</p>`;
   h += `<table class="small extab"><thead><tr><th></th><th>Your accuracy</th><th>Your errors</th><th>${esc(opp)}'s accuracy</th><th>Their errors</th></tr></thead><tbody>${E.phases.map(x => `<tr><td>${x.ph[0].toUpperCase() + x.ph.slice(1)}</td><td>${pc(x.me.acc)}</td><td>${x.me.err}${x.me.bl ? ` (${x.me.bl} blunder${x.me.bl > 1 ? 's' : ''})` : ''}</td><td>${pc(x.opp.acc)}</td><td>${x.opp.err}</td></tr>`).join('')}</tbody></table>`;
   h += `<h3>${E.moments.length ? 'Where it went wrong' : 'Your moves'}</h3>`;
   if (!E.moments.length) h += `<p>You made no mistakes, misses or blunders in this game.${E.result === 'loss' ? ' Your opponent simply played better: the inaccuracies added up.' : ''}</p>`;
@@ -4520,6 +4602,19 @@ async function exScout() {
     if (b) b.disabled = false;
   }
 }
+// the reviewed game with labels, evals, explanations and better lines (Profile.annotatePgn)
+async function exPgn(how) {
+  const txt = Profile.annotatePgn(S.game, S.pos, S.res, EX.c, Chess), h = S.game.headers || {};
+  const say = t => { $('expgnst').textContent = t; };
+  if (how === 'dl') {
+    const name = `${(h.White || 'white')}-vs-${(h.Black || 'black')}-${(h.UTCDate || h.Date || '').replace(/\./g, '-')}`.replace(/[^A-Za-z0-9_.-]+/g, '_') + '-annotated.pgn';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/x-chess-pgn' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return say('Saved as ' + name + ' (if your browser blocks downloads, use Copy).');
+  }
+  try { await navigator.clipboard.writeText(txt); say('Copied. Paste it into chess.com, lichess or any PGN viewer.'); }
+  catch { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); say('Copied.'); } catch { say('Copy failed: select the text in the PGN box instead.'); } t.remove(); }
+}
 function closeExplain() { EX.gen++; $('exov').hidden = true; document.body.style.overflow = PL.on ? 'hidden' : ''; }
 $('explbtn').addEventListener('click', openExplain);
 $('exclose').addEventListener('click', closeExplain);
@@ -4527,6 +4622,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('exov')
 $('exout').addEventListener('click', e => {
   const i = e.target.closest('[data-exi]'); if (i) { closeExplain(); showBetter(+i.dataset.exi); $('board').scrollIntoView({ block: 'center' }); return; }
   if (e.target.closest('[data-exscout]')) return exScout();
+  const pg = e.target.closest('[data-expgn]'); if (pg) return exPgn(pg.dataset.expgn);
   const o = e.target.closest('[data-popen]'); if (o) return openCourseFrom(o.dataset.popen);
   if (e.target.closest('[data-exbot]') && EX.persona) { closeExplain(); playBot(botId(EX.persona.site, EX.persona.name), EX.c); }
 });
@@ -5757,6 +5853,8 @@ else loadCourse().then(learnBadge).catch(() => {});
 $('tab-report').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled) return;
   if (t.dataset.guess) return guessFromReport(t.dataset.guess);
+  if (t.dataset.exg) { openInReview(t.dataset.exg, 0); return openExplain(); }
+  if (t.dataset.plan) return planGo(t.dataset.plan, t.dataset.pk);
   if (t.dataset.g) return openInReview(t.dataset.g, t.dataset.p ? +t.dataset.p : 0, !!t.dataset.p);
   if (t.dataset.gp) return openInReview(t.dataset.gp, +t.dataset.p, false);
   if (t.dataset.hlf != null) { R.hlf = t.dataset.hlf; R.hlLim = 24; return renderHighlights(); }

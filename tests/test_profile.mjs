@@ -262,5 +262,50 @@ check(Profile.aggregate([black, white]).areas.list.length === 4, 'aggregate incl
   check(T2.length === 1 && T2[0].t === 'Fades in long games', 'beatTips: long vs short games');
 }
 
+// 11. Why you lose: each loss's cause, grouped over games
+{
+  const pgnL = '[White "A"]\n[Black "Me"]\n[Result "1-0"]\n[Termination "A won by checkmate"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0';
+  const gL = G.prepareGame(pgnL, Chess);
+  const ev = cp => ({ cp });
+  const PL = [
+    { ev: ev(30), best: { uci: 'e2e4', ev: ev(30), pv: ['e2e4'] }, second: { uci: 'd2d4', ev: ev(25) } },
+    { ev: ev(30), best: { uci: 'e7e5', ev: ev(30), pv: ['e7e5'] }, second: { uci: 'c7c5', ev: ev(35) } },
+    { ev: ev(30), best: { uci: 'g1f3', ev: ev(30), pv: ['g1f3'] }, second: { uci: 'd2d4', ev: ev(25) } },
+    { ev: ev(0), best: { uci: 'b8c6', ev: ev(0), pv: ['b8c6'] }, second: { uci: 'd7d6', ev: ev(10) } },
+    { ev: ev(0), best: { uci: 'f1c4', ev: ev(0), pv: ['f1c4'] }, second: { uci: 'd2d3', ev: ev(-10) } },
+    { ev: ev(0), best: { uci: 'g7g6', ev: ev(0), pv: ['g7g6', 'h5f3', 'g8f6'] }, second: { uci: 'd8e7', ev: ev(10) } },
+    { ev: { mate: 1 }, best: { uci: 'h5f7', ev: { mate: 1 }, pv: ['h5f7'] }, second: { uci: 'h5f3', ev: ev(50) } },
+    { ev: { mate: 0, winner: 'w' }, best: null },
+  ];
+  const rL = Core.classifyGame(gL.moves, PL);
+  const sL = Profile.summarize(gL, PL, rL, 'me', { id: 'x1', pgn: pgnL, ts: Date.UTC(2026, 10, 3, 12) });
+  check(sL.why && sL.why.kind === 'mate' && sL.why.san === 'Nf6' && sL.why.num === '3...' && sL.why.phase === 'opening', 'why: the loss turned on 3...Nf6 allowing mate (' + JSON.stringify(sL.why) + ')');
+  const W = Profile.whyOf(gL, PL, 5, 'b', null);
+  check(W && W.kind === 'mate' && W.better.san === 'g6', 'whyOf works without the classification and without passing chess.js');
+  const mk = (kind, extra = {}) => ({ result: 'loss', id: kind + Math.random(), ts: 1, opp: 'o', why: { kind, i: 10, san: 'Nf3', num: '6.', phase: 'middlegame', ...extra } });
+  const sums = [mk('hang'), mk('hang', { low: true }), mk('fork'), mk('hang'), mk('time', { phase: undefined }), { result: 'win', why: null }, sL];
+  const LR = Profile.lossReasons(sums);
+  check(LR.n === 6 && LR.reasons[0].kind === 'hang' && LR.reasons[0].n === 3 && LR.reasons[0].low === 1 && LR.reasons[0].mod === 'threat' && Math.abs(LR.reasons[0].share - 0.5) < 1e-9, 'lossReasons: grouped, biggest first, with time trouble and the drill');
+  check(LR.tactic === 5 && LR.low === 1 && LR.reasons.every(r => r.t && r.d && r.games.length === r.n), 'lossReasons: tactical losses counted, every reason titled with examples');
+  // the real fixture game: whichever side lost has a reason
+  const lost = ['w', 'b'].map(c => Profile.summarize(g, D.pos, res, c === 'w' ? g.headers.White : g.headers.Black, { id: 'f', pgn })).find(x => x && x.result === 'loss');
+  if (lost) check(lost.why && Profile.REASONS[lost.why.kind], 'why: the fixture loss has a reason (' + JSON.stringify(lost.why) + ')');
+}
+
+// 12. Annotated PGN
+{
+  const A = Profile.annotatePgn(g, D.pos, res, 'w', Chess);
+  const c2 = new Chess(); let ok = true; try { c2.loadPgn(A); } catch (e) { ok = false; console.log(e.message); }
+  check(ok && c2.history().length === g.moves.length, 'annotated PGN loads back with every move (' + A.length + ' chars)');
+  check(/\[Annotator "Chess Coach/.test(A) && (A.match(/\[%eval /g) || []).length >= g.moves.length - 2 && /\$4/.test(A) && /Better was/.test(A) && /\(\d+\.+/.test(A), 'it has evals, blunder marks, explanations and better lines');
+  const gA = G.prepareGame('[White "A"]\n[Black "Me"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0', Chess), pA = [
+    { ev: { cp: 30 }, best: { uci: 'e2e4', ev: { cp: 30 }, pv: ['e2e4'] } }, { ev: { cp: 30 }, best: { uci: 'e7e5', ev: { cp: 30 }, pv: ['e7e5'] } },
+    { ev: { cp: 30 }, best: { uci: 'g1f3', ev: { cp: 30 }, pv: ['g1f3'] } }, { ev: { cp: 0 }, best: { uci: 'b8c6', ev: { cp: 0 }, pv: ['b8c6'] } },
+    { ev: { cp: 0 }, best: { uci: 'f1c4', ev: { cp: 0 }, pv: ['f1c4'] } }, { ev: { cp: 0 }, best: { uci: 'g7g6', ev: { cp: 0 }, pv: ['g7g6', 'h5f3', 'g8f6'] } },
+    { ev: { mate: 1 }, best: { uci: 'h5f7', ev: { mate: 1 }, pv: ['h5f7'] } }, { ev: { mate: 0, winner: 'w' }, best: null }];
+  const AL = Profile.annotatePgn(gA, pA, Core.classifyGame(gA.moves, pA), 'b', Chess);
+  check(/3\. Bc4 \{\[%eval 0\.00\]\} 3\.\.\. Nf6 \$4 \{\[%eval #1\] Blunder\. Nf6 allows mate in one: 4\.Qxf7#\./.test(AL) && /\(3\.\.\.g6 4\.Qf3 Nf6\)/.test(AL), 'the blunder 3...Nf6: its comment and the better line (' + AL.split('\n\n')[1].slice(0, 200) + ')');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
