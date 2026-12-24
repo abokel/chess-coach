@@ -219,6 +219,14 @@ async def run(url):
         check(await pg.get_attribute('#dtcap [data-line]', 'data-line') == "main", "decision tree: offers its course line to drill")
         await pg.click('[data-dtk="-1"]'); await pg.wait_for_timeout(100)
         check(await pg.locator("#dtflow .dtlvl").count() == 1 and await pg.locator("#dtrules div").count() >= 4, "decision tree: start over, and the rules of thumb")
+        # the course's other replies are in the tree too, behind "More replies (N)"
+        n0 = await pg.locator("#dtflow .dtopts .dto").count()
+        check(await pg.locator("#dtflow [data-dtmore]").count() == 1, "decision tree: a long list of replies folds behind More replies")
+        await pg.click("#dtflow [data-dtmore]"); await pg.wait_for_timeout(100)
+        n1 = await pg.locator("#dtflow .dtopts .dto").count()
+        await pg.click(f'[data-dt="0:{n1 - 1}"]'); await pg.wait_for_timeout(100)
+        check(n1 > n0 and await pg.locator("#dtflow [data-dtmore]").count() == 0 and await pg.locator("#dtboard .arrows line").count() == 1 and await pg.locator("#dtcap [data-line]").count() == 1, f"decision tree: More replies shows every reply ({n0} -> {n1}), each with its move and line")
+        await pg.click('[data-dtk="-1"]'); await pg.wait_for_timeout(100)
         # Black repertoire: the Caro-Kann course, its board seen from Black's side, and playing on after a line
         await pg.click('[data-course="caro"]'); await pg.wait_for_timeout(300)
         check("Caro-Kann" in await pg.inner_text("#lname") and await pg.locator("#llines .lline").count() == await pg.evaluate("ChessCoach.LEARN.C.lines.length") >= 60, "the Caro-Kann course opens with all its lines")
@@ -382,11 +390,12 @@ def main():
                 data = re.sub(rb'^VERSION = "[^"]*"', b'VERSION = "9999.01.01.0000"', data, count=1, flags=re.M)
             zout.writestr(info, data)
     env = dict(os.environ, HOME=home, USERPROFILE=home)
-    proc = subprocess.Popen([sys.executable, "chess_coach.py", "--no-browser", "--port", "8790", "--data", os.path.join(tmp, "data")],
+    port = os.environ.get("E2E_PORT", "8790")  # another port when several copies run at once
+    proc = subprocess.Popen([sys.executable, "chess_coach.py", "--no-browser", "--port", port, "--data", os.path.join(tmp, "data")],
                             cwd=work, env=env)
     try:
         time.sleep(5)
-        fails = asyncio.run(run("http://127.0.0.1:8790/"))
+        fails = asyncio.run(run("http://127.0.0.1:%s/" % port))
     finally:
         proc.terminate(); shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d check(s) failed" % len(fails) if fails else "\nall checks passed")

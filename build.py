@@ -96,7 +96,11 @@ def build_page():
     html = read(SRC, "index.src.html")
     html = html.replace("<!--SPRITE-->", sprite())
     for key, name in (("CORE", "core.js"), ("DRIVER", "driver.js"), ("GAME", "game.js"), ("PROFILE", "profile.js"), ("COURSES", "courses.js")):
-        html = html.replace("/*%s*/" % key, plain(name))
+        code = plain(name)
+        # the generated course lines (tools/extend_courses.mjs) go in first: courses.js reads COURSES_MORE
+        if name == "courses.js" and os.path.exists(os.path.join(SRC, "courses_more.js")):
+            code = plain("courses_more.js") + "\n" + code
+        html = html.replace("/*%s*/" % key, code)
     html = html.replace("/*CHESSJS*/", chessjs())
     html = html.replace("/*PIECESETS*/", piecesets())
     left = re.findall(r"/\*(CORE|DRIVER|GAME|PROFILE|COURSES|CHESSJS|PIECESETS)\*/|<!--SPRITE-->", html)

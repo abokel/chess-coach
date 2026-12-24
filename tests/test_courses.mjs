@@ -21,25 +21,52 @@ for (const course of Courses.LIST) {
   catch (e) { check(false, `${course.id}: illegal move (${e.message})`); continue; }
   check(Courses.problems(C).length === 0, `${course.id}: one course move per position ${Courses.problems(C).join('; ')}`);
   check(new Set(course.lines.map(l => l.id)).size === course.lines.length, `${course.id}: line ids are unique`);
-  // every note key must match a move of its line (a typo would silently drop the note)
+  // every note key must match a move of its line (a typo would silently drop the note);
+  // generated lines (x-...) are checked the same way but reported once per course
+  const genBad = [];
   for (const L of C.lines) {
+    const gen = L.id.startsWith('x-'), chk = (ok, msg) => gen ? (ok || genBad.push(msg)) : check(ok, msg);
     const keys = new Set(L.plies.map((p, i) => Math.floor(i / 2) + 1 + (i % 2 ? '...' : '.') + p.san));
     const bad = Object.keys(L.notes || {}).filter(k => !keys.has(k));
-    check(!bad.length, `${course.id}/${L.id}: notes match moves ${bad.join(', ')}`);
+    chk(!bad.length, `${course.id}/${L.id}: notes match moves ${bad.join(', ')}`);
     const mine = L.plies.filter(p => p.mine);
-    check(mine.length && mine.every(p => p.note), `${course.id}/${L.id}: every course move is explained`);
-    check(L.plies[L.plies.length - 1].mine, `${course.id}/${L.id}: ends on a course move`);
+    chk(mine.length && mine.every(p => p.note), `${course.id}/${L.id}: every course move is explained`);
+    chk(L.plies[L.plies.length - 1].mine, `${course.id}/${L.id}: ends on a course move`);
   }
+  const nGen = C.lines.filter(L => L.id.startsWith('x-')).length;
+  if (nGen) check(!genBad.length, `${course.id}: ${nGen} generated lines: notes match moves, every course move explained, each ends on a course move ${genBad.slice(0, 5).join('; ')}`);
 }
 
-// decision trees: every option is legal, its move is the course's move in that position, and its line exists
+// generated lines (src/courses_more.js, tools/extend_courses.mjs): appended to their course, grouped by chapter,
+// ids that can't collide, notes without em dashes (the course rules above cover them too)
+for (const course of Courses.LIST) {
+  const extra = (Courses.MORE || {})[course.id] || [];
+  if (!extra.length) continue;
+  const ids = new Set(extra.map(L => L.id));
+  const tail = course.lines.slice(course.lines.length - extra.length);
+  check(tail.every((L, k) => L.id === extra[k].id), `${course.id}: ${extra.length} generated lines come after the course's own`);
+  check(extra.every(L => L.id.startsWith('x-' + course.id + '-') && /^Other replies: /.test(L.ch) && L.name && L.pgn), `${course.id}: generated lines have ids, chapters and names`);
+  const chs = extra.map(L => L.ch).filter((c, i, a) => i === 0 || a[i - 1] !== c);
+  check(chs.length === new Set(chs).size, `${course.id}: generated chapters stay grouped`);
+  check(!extra.some(L => Object.values(L.notes).some(t => /\u2014/.test(t))), `${course.id}: generated notes have no em dashes`);
+  check(ids.size === extra.length, `${course.id}: generated line ids are unique`);
+}
+
+// decision trees: every option is legal, its move is the course's move in that position, and its line exists.
+// The built tree adds the course's other replies (auto options) after the hand-written ones.
 for (const course of Courses.LIST.filter(c => c.tree)) {
   const C = Courses.build(course, Chess), bad = [];
-  let n = 0;
+  let n = 0, auto = 0, missing = [];
+  const same = (a, b) => a.opts.length >= b.opts.length && b.opts.every((o, i) => a.opts[i].pgn === o.pgn && a.opts[i].play === o.play && !a.opts[i].auto && (!o.next || same(a.opts[i].next, o.next)));
+  check(same(C.tree, course.tree), `${course.id} tree: hand-written options come first, in their order`);
   const walk = node => {
-    check(node.q && node.opts && node.opts.length, `${course.id} tree: "${node.q}" has options`);
+    // every opponent move the course has at this node's position is an option
+    const s0 = Courses.sansOf(node.opts[0].pgn).slice(0, -1), c0 = new Chess(); for (const s of s0) c0.move(s);
+    const N = C.nodes.get(Courses.posKey(c0.fen())), listed = new Set(node.opts.filter(o => Courses.sansOf(o.pgn).length === s0.length + 1).map(o => { const c = new Chess(c0.fen()); return c.move(Courses.sansOf(o.pgn).pop()).san; }));
+    if (N) for (const san of N.next.keys()) if (!listed.has(san)) missing.push(`${node.q} ${san}`);
+    if (!(node.q && node.opts && node.opts.length)) { bad.push(`"${node.q}" has no options`); return; }
     for (const o of node.opts) {
-      n++;
+      n++; if (o.auto) auto++;
       const c = new Chess();
       try { for (const s of Courses.sansOf(o.pgn)) c.move(s); } catch { bad.push(o.pgn + ' (illegal)'); continue; }
       const nd = c.turn() === course.color && C.nodes.get(Courses.posKey(c.fen())), mv = nd && [...nd.next.values()][0];
@@ -49,8 +76,9 @@ for (const course of Courses.LIST.filter(c => c.tree)) {
       if (o.next) walk(o.next);
     }
   };
-  walk(course.tree);
-  check(!bad.length && n >= 10, `${course.id} tree: ${n} choices, each matching the course ${bad.join('; ')}`);
+  walk(C.tree);
+  check(!bad.length && n >= 10 && (!((Courses.MORE || {})[course.id] || []).length || auto > 0), `${course.id} tree: ${n} choices (${auto} added from the course), each matching the course ${bad.join('; ')}`);
+  check(!missing.length, `${course.id} tree: every reply the course has at a tree position is an option ${missing.slice(0, 5).join('; ')}`);
 }
 
 // following games through the London

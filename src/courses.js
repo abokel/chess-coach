@@ -4384,31 +4384,112 @@ const Courses = (() => {
 
   const LIST = [LONDON, CARO, SLAV, VSLONDON, CAROW, ITALIAN, VSFLANK];
 
+  // Generated lines (src/courses_more.js, made by tools/extend_courses.mjs): the opponent's other replies.
+  // The build inlines that file before this one (COURSES_MORE); in Node it is required when present.
+  // They are appended to each course after its own lines, already grouped by chapter.
+  const MORE = typeof COURSES_MORE !== 'undefined' ? COURSES_MORE
+    : (typeof require === 'function' ? (() => { try { return require('./courses_more.js'); } catch (e) { return {}; } })() : {});
+  for (const c of LIST) {
+    const have = new Set(c.lines.map(L => L.id));
+    if (MORE[c.id]) c.lines = c.lines.concat(MORE[c.id].filter(L => !have.has(L.id)));
+  }
+
   const posKey = fen => fen.split(' ').slice(0, 3).join(' ');
   const noteKey = (ply, san) => Math.floor(ply / 2) + 1 + (ply % 2 ? '...' : '.') + san;
   const sansOf = pgn => pgn.replace(/\d+\.(\.\.)?/g, ' ').trim().split(/\s+/);
+  const pgnOf = sans => sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s).join(' ');
+
+  // Decision trees cover every reply the course has: each node gets an option for every opponent move the
+  // course has in its position that the node doesn't list yet (`auto: true`, after the hand-written ones),
+  // and an option without a `next` gets one when the course branches again after its move. Auto levels go
+  // AUTO_DEPTH deep below the last hand-written option, so the tree stays usable.
+  const AUTO_DEPTH = 3;
+  function autoTree(tree, nodes, color, Chess) {
+    const opp = color === 'w' ? 'Black' : 'White', start = new Chess().fen();
+    // the position after a move list, through the course's own moves (the board only for moves it lacks)
+    const fenCache = new Map();
+    const after = sans => {
+      const k = sans.join(' ');
+      if (fenCache.has(k)) return fenCache.get(k);
+      let fen = start;
+      for (let i = 0; i < sans.length; i++) {
+        const N = nodes.get(posKey(fen)), E = N && N.next.get(sans[i]);
+        if (E) { fen = E.after; continue; }
+        const c = new Chess(fen); c.move(sans[i]); fen = c.fen();
+      }
+      fenCache.set(k, fen);
+      return fen;
+    };
+    const sanAt = (fen, s) => { const N = nodes.get(posKey(fen)); return N && N.next.has(s) ? s : new Chess(fen).move(s).san; };
+    const optFor = (sans, san) => { // the auto option for the opponent's `san` after `sans`
+      const E0 = nodes.get(posKey(after(sans))).next.get(san), M = nodes.get(posKey(E0.after));
+      if (!M || !M.next.size) return null;
+      const E = [...M.next.values()][0];
+      return { if: noteKey(sans.length, san), pgn: pgnOf([...sans, san]), play: E.san, why: E.note, line: E.lines.find(id => E0.lines.includes(id)) || E.lines[0], auto: true };
+    };
+    // after option o (pgn + play): the opponent's position, if the course branches there
+    const branch = o => {
+      const sans = [...sansOf(o.pgn), o.play], N = nodes.get(posKey(after(sans)));
+      return N && N.next.size > 1 ? sans : null;
+    };
+    const fill = (node, sans) => {
+      const here = after(sans), N = nodes.get(posKey(here));
+      if (!N) return;
+      const listed = new Set();
+      for (const o of node.opts) { const s = sansOf(o.pgn); if (s.length === sans.length + 1 && posKey(after(s.slice(0, -1))) === posKey(here)) listed.add(sanAt(here, s[s.length - 1])); }
+      for (const san of N.next.keys()) if (!listed.has(san)) { const o = optFor(sans, san); if (o) node.opts.push(o); }
+    };
+    // below a hand-written node (depth 0), auto levels: an option without `next` gets one where the course branches
+    const grow = (o, depth) => {
+      if (depth >= AUTO_DEPTH) return;
+      const b = branch(o);
+      if (!b) return;
+      const ply = b.length - 1;
+      o.next = { q: `After ${noteKey(ply, b[ply])}, what does ${opp} play?`, opts: [], auto: true };
+      fill(o.next, b);
+      for (const o2 of o.next.opts) grow(o2, depth + 1);
+    };
+    const walk = node => {
+      if (!node.opts.length) return;
+      fill(node, sansOf(node.opts[0].pgn).slice(0, -1));
+      for (const o of node.opts) o.next ? walk(o.next) : grow(o, 0);
+    };
+    walk(tree);
+    return tree;
+  }
+  // a deep copy of a hand-written tree (build adds auto options to the copy, so the course data stays as written)
+  const copyTree = n => n && { ...n, opts: n.opts.map(o => ({ ...o, next: copyTree(o.next) })) };
 
   // Parse every line and merge them into a tree: posKey -> { fen, next: Map(san -> {san, uci, lines, note}) }.
   function build(course, Chess) {
-    const nodes = new Map();
+    const nodes = new Map(), c = new Chess(), memo = new Map(), start = c.fen();
+    // lines share their first moves: each (position, move) is played on the board once
+    const step = (fen, s) => {
+      const k = fen + '|' + s;
+      let r = memo.get(k);
+      if (!r) { c.load(fen, { skipValidation: true }); const m = c.move(s); r = { san: m.san, uci: m.from + m.to + (m.promotion || ''), from: m.from, to: m.to, after: c.fen() }; memo.set(k, r); }
+      return r;
+    };
     const lines = course.lines.map(L => {
-      const c = new Chess(), plies = [];
+      const plies = [];
+      let fen = start;
       sansOf(L.pgn).forEach((s, ply) => {
-        const fen = c.fen(), m = c.move(s);
-        const k = posKey(fen);
+        const m = step(fen, s), k = posKey(fen);
         if (!nodes.has(k)) nodes.set(k, { fen, next: new Map() });
-        const N = nodes.get(k), uci = m.from + m.to + (m.promotion || '');
-        if (!N.next.has(m.san)) N.next.set(m.san, { san: m.san, uci, lines: [], note: '' });
+        const N = nodes.get(k);
+        if (!N.next.has(m.san)) N.next.set(m.san, { san: m.san, uci: m.uci, after: m.after, lines: [], note: '' });
         const E = N.next.get(m.san);
         E.lines.push(L.id);
         const note = (L.notes || {})[noteKey(ply, m.san)];
         if (note && !E.note) E.note = note;
-        plies.push({ san: m.san, uci, from: m.from, to: m.to, fen, after: c.fen(), mine: (ply % 2 === 0) === (course.color === 'w') });
+        plies.push({ san: m.san, uci: m.uci, from: m.from, to: m.to, fen, after: m.after, mine: (ply % 2 === 0) === (course.color === 'w') });
+        fen = m.after;
       });
       return { ...L, plies };
     });
     lines.forEach(L => L.plies.forEach(p => { p.note = nodes.get(posKey(p.fen)).next.get(p.san).note; }));
-    return { ...course, nodes, lines, byId: new Map(lines.map(l => [l.id, l])) };
+    const tree = course.tree && autoTree(copyTree(course.tree), nodes, course.color, Chess);
+    return { ...course, nodes, lines, tree, byId: new Map(lines.map(l => [l.id, l])) };
   }
 
   // Positions where the learner would have more than one course move (a broken repertoire).
@@ -4623,6 +4704,6 @@ const Courses = (() => {
     return { white, black };
   }
 
-  return { LIST, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
+  return { LIST, MORE, ENDGAMES, posKey, sansOf, build, problems, follow, GAPS, dayNum, grade, status, prep, recommend };
 })();
 if (typeof module !== 'undefined') module.exports = Courses;

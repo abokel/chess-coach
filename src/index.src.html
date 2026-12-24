@@ -555,6 +555,7 @@ input[type=search]{min-height:44px;border-radius:8px;border:1px solid var(--line
 .dtpast{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dtpast .dto{max-width:320px}
 .dtalt{border:1px dashed var(--line);background:none;color:var(--mute);border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer}
 .dtalt:hover{color:var(--ink);border-color:var(--acc)}
+.dtmore{display:grid;gap:4px;align-content:center;text-align:left;border:1px dashed var(--line);background:none;color:var(--acc2);border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;font-weight:700;font-size:15px}.dtmore span{font-size:12px;font-weight:400;color:var(--mute)}.dtmore:hover{border-color:var(--acc)}
 .dtflow{position:relative;padding-left:34px}
 .dtflow::before{content:"";position:absolute;left:13px;top:14px;bottom:18px;width:3px;border-radius:2px;background:linear-gradient(var(--acc),light-dark(#cfe2bd,#3b5a28))}
 .dtlvl{position:relative;margin-bottom:18px;animation:dtin .25s ease}
@@ -5424,7 +5425,18 @@ function renderLearn() {
 }
 // ---------- decision tree (courses with a `tree`) ----------
 // DT.path = the option chosen at each level; DT.peek = an option hovered (previewed on the board, not chosen).
-const DT = { id: '', path: [], peek: null };
+const DT = { id: '', path: [], peek: null, more: new Set() };
+// A node with many options (the course's other replies are added automatically, `auto`) shows the hand-written
+// ones (or the first DT_LIM) plus a "More replies (N)" button; DT.more = levels opened that way.
+const DT_LIM = 8;
+function dtShown(node, k) {
+  const all = node.opts.map((o, i) => i);
+  if (all.length <= DT_LIM || DT.more.has(k)) return all;
+  const hand = all.filter(i => !node.opts[i].auto);
+  const vis = hand.length ? hand : all.slice(0, DT_LIM);
+  if (DT.path[k] != null && !vis.includes(DT.path[k])) vis.push(DT.path[k]);
+  return vis;
+}
 function dtLevels() {
   const out = []; let node = LEARN.C.tree;
   for (let k = 0; node; k++) { out.push(node); const o = node.opts[DT.path[k]]; node = o ? o.next : null; if (!o) break; }
@@ -5461,7 +5473,7 @@ function renderDTree() {
   const C = LEARN.C;
   $('dtcard').hidden = !C.tree;
   if (!C.tree) return;
-  if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null });
+  if (DT.id !== C.id) Object.assign(DT, { id: C.id, path: [], peek: null, more: new Set() });
   const opp = C.color === 'w' ? 'Black' : 'White';
   $('dtsub').textContent = `If ${opp} does this, you play that. Pick ${opp}'s choice to follow the tree.`;
   const lv = dtLevels();
@@ -5470,9 +5482,10 @@ function renderDTree() {
   // earlier steps fold to the chosen card, with the other choices as small buttons; the last step shows every card
   $('dtflow').innerHTML = crumbs + lv.map((node, k) => {
     const past = DT.path[k] != null && k < lv.length - 1;
+    const vis = dtShown(node, k), hid = node.opts.length - vis.length;
     const body = past
-      ? `<div class="dtpast">${card(node.opts[DT.path[k]], k, DT.path[k])}${node.opts.map((o, i) => i === DT.path[k] ? '' : `<button class="dtalt" data-dt="${k}:${i}">${esc(o.if)}</button>`).join('')}</div>`
-      : `<div class="dtopts">${node.opts.map((o, i) => card(o, k, i)).join('')}</div>`;
+      ? `<div class="dtpast">${card(node.opts[DT.path[k]], k, DT.path[k])}${vis.map(i => i === DT.path[k] ? '' : `<button class="dtalt" data-dt="${k}:${i}">${esc(node.opts[i].if)}</button>`).join('')}${hid ? `<button class="dtalt" data-dtmore="${k}">+${hid} more</button>` : ''}</div>`
+      : `<div class="dtopts">${vis.map(i => card(node.opts[i], k, i)).join('')}${hid ? `<button class="dtmore" data-dtmore="${k}">More replies (${hid})<span>Every other ${LEARN.C.color === 'w' ? 'Black' : 'White'} move your course covers here</span></button>` : ''}</div>`;
     return `<div class="dtlvl"><div class="dtq"><span class="dtn">${k + 1}</span>${esc(node.q)}</div>${body}</div>`;
   }).join('');
   const k = DT.path.length - 1, sel = k >= 0 ? lv[k].opts[DT.path[k]] : null;
@@ -5481,12 +5494,14 @@ function renderDTree() {
   $('dtrules').previousElementSibling.hidden = !(C.rules || []).length;
 }
 $('dtflow').addEventListener('click', e => {
-  const b = e.target.closest('[data-dt],[data-dtk]'); if (!b) return;
-  if (b.dataset.dtk != null) DT.path = DT.path.slice(0, +b.dataset.dtk + 1);
+  const b = e.target.closest('[data-dt],[data-dtk],[data-dtmore]'); if (!b) return;
+  const keep = n => { DT.more = new Set([...DT.more].filter(x => x <= n)); };
+  if (b.dataset.dtmore != null) { const k = +b.dataset.dtmore; DT.path = DT.path.slice(0, k); keep(k - 1); DT.more.add(k); }
+  else if (b.dataset.dtk != null) { DT.path = DT.path.slice(0, +b.dataset.dtk + 1); keep(+b.dataset.dtk + 1); }
   else {
     const [k, i] = b.dataset.dt.split(':').map(Number);
     DT.path = DT.path.slice(0, k);
-    DT.path[k] = i;
+    DT.path[k] = i; keep(k);
     const o = dtLevels()[k].opts[i]; sfxSan(o.play);
   }
   DT.peek = null; renderDTree();
