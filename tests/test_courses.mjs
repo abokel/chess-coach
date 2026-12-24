@@ -183,6 +183,51 @@ check(Courses.status(undefined, 1) === 'new', 'status: untouched line is new');
   for (let k = 0; k < 3; k++) scan.push(G('t' + k, 'opp', '0-1', '1.d4 d5 2.c4 e6'));
   const R4 = Courses.recommend(Courses.prep('opp', scan, built, Chess));
   check(R4.white.move === 'e4' && R4.white.course === 'scandw' && R4.white.reply.key === 'd5', 'recommend: against their Scandinavian, the course for it (' + R4.white.why + ')');
+  // as Black, a course for every first move they play (10%+), with the course line their games follow furthest
+  const has = id => Courses.LIST.some(c => c.id === id);
+  const rep = (k, white, black, result, moves) => Array.from({ length: k }, (_, i) => G(white === 'opp' ? 'opp' : white + i, black === 'opp' ? 'opp' : black + i, result, moves));
+  const realLine = (R, id) => !!(R && R.line && R.line.name && (Courses.LIST.find(c => c.id === (id || R.course)) || { lines: [] }).lines.some(L => L.id === R.line.id && L.name === R.line.name));
+  const recOf = (gs, b = built) => Courses.recommend(Courses.prep('opp', gs, b, Chess));
+  const nf3 = [...rep(5, 'opp', 'x', '1-0', '1.Nf3 d5 2.g3 Nf6 3.Bg2 c6'), ...rep(2, 'opp', 'y', '0-1', '1.Nf3 Nf6 2.c4 e6'), ...rep(2, 'opp', 'z', '1-0', '1.e4 c6 2.d4 d5'), ...rep(1, 'opp', 'w', '1-0', '1.b3 e5')];
+  const B5 = recOf(nf3), bn = B5.black.find(b => b.first === 'Nf3');
+  check(B5.black.map(b => b.first).join() === 'Nf3,e4' && B5.black.every(b => b.course), 'recommend: one entry per first move of 10%+ (' + B5.black.map(b => b.first + ': ' + b.course).join(', ') + ')');
+  check(bn.course === (has('vsnf3') ? 'vsnf3' : 'vsflank') && /1\.Nf3 in 70% of their White games/.test(bn.why) && /usually followed by 2\.g3 \(5 games, scoring 100%\)/.test(bn.why), 'recommend: against 1.Nf3, ' + bn.course + ', with their usual second move (' + bn.why + ')');
+  check(realLine(bn) && bn.line.path.slice(0, 3).join(' ') === 'Nf3 d5 g3', 'recommend: the line to drill follows their 1.Nf3 games (' + (bn.line && bn.line.name) + ': ' + (bn.line && bn.line.path.join(' ')) + ')');
+  check(realLine(B5.black.find(b => b.first === 'e4')), 'recommend: a Caro-Kann line against their 1.e4');
+  // with a Vs 1.Nf3 course (a small stand-in when the real one isn't there yet): that course and its line
+  const fake = !has('vsnf3') && { id: 'vsnf3', name: 'Vs 1.Nf3', color: 'b', tag: '', intro: '', ideas: [], lines: [
+    { id: 'c4', ch: 'x', name: '2.c4 c6', pgn: '1.Nf3 d5 2.c4 c6', notes: {} }, { id: 'g3', ch: 'x', name: '2.g3 Nf6 3.Bg2 c6', pgn: '1.Nf3 d5 2.g3 Nf6 3.Bg2 c6', notes: {} }] };
+  if (fake) Courses.LIST.push(fake);
+  try {
+    const B6 = recOf(nf3, Courses.LIST.map(c => Courses.build(c, Chess))), b6 = B6.black[0];
+    check(b6.course === 'vsnf3' && /Vs 1\.Nf3/.test(b6.why) && realLine(b6) && b6.line.path.slice(0, 3).join(' ') === 'Nf3 d5 g3', 'recommend: with a Vs 1.Nf3 course, that course and its 2.g3 line (' + b6.why + ' / ' + (b6.line && b6.line.name) + ')');
+  } finally { if (fake) Courses.LIST.splice(Courses.LIST.indexOf(fake), 1); }
+  check(!has('vsnf3') || !fake, 'recommend test: the stand-in course is removed again');
+  // 1.Nc3
+  const B7 = recOf(rep(4, 'opp', 'x', '1-0', '1.Nc3 d5 2.e4 d4')).black[0];
+  check(B7.first === 'Nc3' && B7.course === (has('vsnc3') ? 'vsnc3' : 'vsflank') && /2\.e4/.test(B7.why) && realLine(B7) && B7.line.path[0] === 'Nc3', 'recommend: against 1.Nc3, ' + B7.course + ' (' + B7.why + ' / ' + (B7.line && B7.line.name) + ')');
+  // 1.d4 by their system after 1...d5
+  const D4 = { london: has('vslondon') ? 'vslondon' : 'slav', nf3: has('vsnf3d4') ? 'vsnf3d4' : 'slav', other: has('vsd4') ? 'vsd4' : 'slav' };
+  const B8 = recOf([...rep(4, 'opp', 'x', '1-0', '1.d4 d5 2.Bg5 h6 3.Bh4'), ...rep(2, 'opp', 'y', '0-1', '1.d4 d5 2.Nc3 Nf6 3.Bg5')]).black[0];
+  check(B8.first === 'd4' && B8.course === D4.other && /after 1\.\.\.d5 they play 2\.Bg5 or 2\.Nc3 in 6 of 6 games/.test(B8.why) && !B8.also, 'recommend: 1.d4 with 2.Bg5 and 2.Nc3, ' + B8.course + ' (' + B8.why + ')');
+  check(realLine(B8) && B8.line.path.slice(0, 3).join(' ') === 'd4 d5 Bg5', 'recommend: and their 2.Bg5 line (' + (B8.line && B8.line.name + ': ' + B8.line.path.join(' ')) + ')');
+  const B9 = recOf(rep(4, 'opp', 'x', '1-0', '1.d4 d5 2.Nf3 Nf6 3.e3 e6 4.Bd3')).black[0];
+  check(B9.course === D4.nf3 && /2\.Nf3 and 3\.e3 in 4 of 4 games/.test(B9.why) && realLine(B9) && B9.line.path.slice(0, 5).join(' ') === 'd4 d5 Nf3 Nf6 e3', 'recommend: 1.d4 d5 2.Nf3 Nf6 3.e3, ' + B9.course + ' (' + B9.why + ' / ' + (B9.line && B9.line.name) + ')');
+  const B10 = recOf([...rep(3, 'opp', 'x', '1-0', '1.d4 d5 2.Bf4 c5 3.e3'), ...rep(2, 'opp', 'y', '1-0', '1.d4 d5 2.Nf3 Nf6 3.Bf4 c5')]).black[0];
+  check(B10.course === D4.london && /the London in 5 of 5 games/.test(B10.why) && realLine(B10) && B10.line.path.slice(0, 3).join(' ') === 'd4 d5 Bf4', 'recommend: a London player (2.Bf4, or 2.Nf3 and 3.Bf4), ' + B10.course + ' (' + B10.why + ' / ' + (B10.line && B10.line.name) + ')');
+  // mixed: mostly 2.c4, but the London in 40%: the Slav plus Beat the London
+  const B11 = recOf([...rep(6, 'opp', 'x', '1-0', '1.d4 d5 2.c4 c6 3.Nf3 Nf6'), ...rep(4, 'opp', 'y', '1/2-1/2', '1.d4 d5 2.Nf3 Nf6 3.Bf4 c5')]).black[0];
+  check(B11.course === 'slav' && /2\.c4 in 6 of 10 games/.test(B11.why) && realLine(B11) && B11.line.path.slice(0, 4).join(' ') === 'd4 d5 c4 c6', 'recommend: a mixed 1.d4 player gets the Slav for 2.c4 (' + B11.why + ' / ' + (B11.line && B11.line.name) + ')');
+  check(B11.also && B11.also.length === 1 && B11.also[0].course === D4.london && /the London in 4 of 10 games \(scoring 50%\)/.test(B11.also[0].why) && realLine(B11.also[0], B11.also[0].course), 'recommend: and ' + D4.london + ' for their London as a second choice (' + (B11.also && B11.also[0].why) + ')');
+  const B12 = recOf([...rep(9, 'opp', 'x', '1-0', '1.d4 d5 2.c4 c6'), ...rep(1, 'opp', 'y', '1-0', '1.d4 d5 2.Bf4 c5')]).black[0];
+  check(B12.course === 'slav' && !B12.also, 'recommend: no second course under 30% (' + B12.why + ')');
+  // as White: the line against their usual reply, and a second course for a second reply of 25%+
+  const W = recOf([...rep(4, 'x', 'opp', '1-0', '1.e4 e5 2.Nf3 Nc6 3.Bc4'), ...rep(3, 'x', 'opp', '1-0', '1.e4 c6 2.d4 d5'), ...rep(3, 'x', 'opp', '0-1', '1.d4 d5 2.c4')]).white;
+  check(W.move === 'e4' && W.course === 'italian' && realLine(W) && W.line.path.slice(0, 2).join(' ') === 'e4 e5', 'recommend: as White, the Italian line their games follow (' + (W.line && W.line.name) + ')');
+  check(W.also && W.also[0].course === 'carow' && /1\.\.\.c6 \(3 of 7 games/.test(W.also[0].why) && realLine(W.also[0], 'carow'), 'recommend: and Caro-Kann for White against their 1...c6 (' + (W.also && W.also[0].why) + ')');
+  check(!R2.white.also || R2.white.also.every(a => a.course !== R2.white.course), 'recommend: a second choice is another course');
+  const all = [B5, B7, B8, B9, B10, B11, W].map(x => JSON.stringify(x));
+  check(all.every(t => !/\u2014/.test(t)), 'recommend: no em dashes');
 }
 
 // endgame drills: legal positions, known goal types, unique ids, every drill in a known section and explained

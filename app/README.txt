@@ -72,8 +72,10 @@ USE IT
      French, the Alapin against the Sicilian, and a course against the
      Scandinavian, Pirc, Alekhine and other replies to 1.e4), the Caro-Kann
      against 1.e4 and the Slav against 1.d4 as Black, plus Beat the London (an active
-     answer when White plays the London) and a course against the English, the Reti
-     and other first moves. Each has a decision tree ("if they
+     answer when White plays the London), a course against the other systems after
+     1.d4 d5 (the Jobava London, the Veresov, the Blackmar-Diemer Gambit, 2.Bg5, the
+     Colle and Stonewall, and the rare second moves) and a course against the
+     English, the Reti and other first moves. Each has a decision tree ("if they
      play this, you play that"). Step through each line
      with explanations, then play it yourself; lines come back for review on a schedule.
      With a report built, it also shows where your own games left the course.
@@ -83,8 +85,10 @@ USE IT
      strength levels.
      "Prepare for an opponent": type their username to see what they play, how
      they meet your courses, where they leave them, and which lines to review.
-     It also recommends what to play: a first move as White and a defence as Black,
-     from how they score, plus tips on how to beat them. "Prep sheet" puts it all on
+     It also recommends what to play: a first move as White and, as Black, a course
+     for each first move they play (against 1.d4, by the system they use after
+     1...d5), from how they score, with "Drill this line" for the course line their
+     games follow, plus tips on how to beat them. "Prep sheet" puts it all on
      one page to read on your phone before the game (copy it as text or print it).
      "Practice bots": after scouting a player, "Build the bot" analyzes some of their
      games and makes a bot that plays their openings (as often as they played them),
